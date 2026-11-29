@@ -13,6 +13,7 @@ import android.text.SpannableStringBuilder;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
+import android.widget.FrameLayout;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -59,6 +60,7 @@ public final class AiLanguageActivity extends Activity {
     private TextView translatedView;
     private TextView singingStatus;
     private TextView playbackTitle;
+    private TextView floatingTrackTitle;
     private TextView playbackArtist;
     private TextView playbackTime;
     private TextView synchronizedLyricsView;
@@ -67,9 +69,12 @@ public final class AiLanguageActivity extends Activity {
     private Button portugueseButton;
     private Button englishButton;
 
-    private String selectedMode = "pt";
+    private String selectedMode = "original";
     private String originalLyrics = "";
-    private String translatedLyrics = "";
+    private String translatedPortugueseLyrics = "";
+    private String translatedEnglishLyrics = "";
+    private String currentTrackUri = "";
+    private String lookupPendingUri = "";
     private String sourceLanguage = "und";
     private boolean destroyed;
     private boolean userSeeking;
@@ -91,12 +96,15 @@ public final class AiLanguageActivity extends Activity {
     }
 
     private void buildUi() {
+        FrameLayout screen = new FrameLayout(this);
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(18), dp(20), dp(18), dp(30));
         root.setBackgroundColor(0xFF070D19);
         scroll.addView(root);
+        scroll.setClipToPadding(false);
+        scroll.setPadding(0, 0, 0, dp(104));
 
         root.addView(text("AI LANGUAGE", 28, 0xFF38BDF8, true));
         root.addView(text("Tradução, recursos vocais e reprodução sincronizada em um único espaço.", 14, 0xFFB8C7DA, false), params(0, 5, 0, 18));
@@ -131,7 +139,8 @@ public final class AiLanguageActivity extends Activity {
                 return;
             }
             originalLyrics = value;
-            translatedLyrics = "";
+            translatedPortugueseLyrics = "";
+            translatedEnglishLyrics = "";
             sourceLanguage = "und";
             originalView.setText(originalLyrics);
             translatedView.setText("A tradução aparecerá aqui.");
@@ -156,8 +165,8 @@ public final class AiLanguageActivity extends Activity {
         englishButton.setOnClickListener(v -> selectMode("en"));
         updateModeButtons();
 
-        Button translate = button("TRADUZIR COM IA LOCAL");
-        translate.setOnClickListener(v -> translateLyrics());
+        Button translate = button("TRADUZIR LETRA PARA PORTUGUÊS");
+        translate.setOnClickListener(v -> { selectedMode = "pt"; updateModeButtons(); translateLyrics(); });
         root.addView(translate, params(0, 0, 0, 9));
         status = text("Pronto. Na primeira tradução, o aparelho baixa o modelo do idioma. Depois, a tradução pode funcionar offline.", 13, 0xFFFBBF24, false);
         root.addView(status, params(0, 0, 0, 12));
@@ -250,7 +259,97 @@ public final class AiLanguageActivity extends Activity {
         root.addView(synchronizedLyricsView, params(0, 7, 0, 10));
         root.addView(text("A seleção Original / Português / English controla a letra exibida. O áudio continua sendo a gravação original até que o motor AI Singing seja integrado.", 12, 0xFF8193AA, false));
 
-        setContentView(scroll);
+        screen.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        screen.addView(buildFloatingDock(), new FrameLayout.LayoutParams(-1, dp(88), Gravity.BOTTOM));
+        setContentView(screen);
+    }
+
+    private LinearLayout buildFloatingDock() {
+        LinearLayout dock = new LinearLayout(this);
+        dock.setOrientation(LinearLayout.HORIZONTAL);
+        dock.setGravity(Gravity.CENTER_VERTICAL);
+        dock.setPadding(dp(14), dp(8), dp(10), dp(8));
+        dock.setBackgroundColor(0xF0142238);
+        dock.setElevation(dp(14));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        floatingTrackTitle = text("Nenhuma música tocando", 12, Color.WHITE, true);
+        floatingTrackTitle.setMaxLines(1);
+        info.addView(floatingTrackTitle, new LinearLayout.LayoutParams(-1, -2));
+        TextView caption = text("PLAYER FLUTUANTE · AI LANGUAGE", 9, 0xFF38BDF8, true);
+        info.addView(caption, new LinearLayout.LayoutParams(-1, -2));
+        dock.addView(info, new LinearLayout.LayoutParams(0, -1, 1));
+
+        Button previous = button("‹");
+        previous.setTextSize(22);
+        previous.setOnClickListener(v -> sendPlayerCommand(FloatingPlayerService.ACTION_PREVIOUS_TRACK));
+        Button toggle = button("▶ / Ⅱ");
+        toggle.setOnClickListener(v -> sendPlayerCommand(FloatingPlayerService.ACTION_TOGGLE_PLAYBACK));
+        Button next = button("›");
+        next.setTextSize(22);
+        next.setOnClickListener(v -> sendPlayerCommand(FloatingPlayerService.ACTION_NEXT_TRACK));
+        dock.addView(previous, new LinearLayout.LayoutParams(dp(46), dp(54)));
+        dock.addView(toggle, new LinearLayout.LayoutParams(dp(76), dp(54)));
+        dock.addView(next, new LinearLayout.LayoutParams(dp(46), dp(54)));
+        return dock;
+    }
+
+    private String getTranslatedLyrics(String mode) {
+        if ("pt".equals(mode)) return translatedPortugueseLyrics;
+        if ("en".equals(mode)) return translatedEnglishLyrics;
+        return "";
+    }
+
+    private void cacheTranslation(String mode, String value) {
+        if ("pt".equals(mode)) translatedPortugueseLyrics = value;
+        else if ("en".equals(mode)) translatedEnglishLyrics = value;
+    }
+
+    private void maybeLoadLyricsForTrack(String uri, String title, String artist, int durationMs) {
+        if (uri == null || uri.isEmpty() || uri.equals(currentTrackUri) || uri.equals(lookupPendingUri)) return;
+        currentTrackUri = uri;
+        lookupPendingUri = uri;
+        originalLyrics = "";
+        translatedPortugueseLyrics = "";
+        translatedEnglishLyrics = "";
+        sourceLanguage = "und";
+        if (originalView != null) originalView.setText("Buscando a letra da faixa atual desde o início...");
+        if (translatedView != null) translatedView.setText("Escolha Português para traduzir a letra.");
+        if (synchronizedLyricsView != null) synchronizedLyricsView.setText("Consultando letras sincronizadas para a música atual...");
+        String trackTitle = title == null || title.trim().isEmpty() ? fileNameFromUri(uri) : title.trim();
+        String trackArtist = artist == null ? "" : artist.trim();
+        worker.execute(() -> {
+            try {
+                LyricsRepository.LyricsResult result = lyricsRepository.find(
+                    trackTitle, trackArtist, "", Math.max(0L, durationMs));
+                runOnUiThread(() -> {
+                    if (destroyed || !uri.equals(currentTrackUri)) return;
+                    if (result == null) {
+                        synchronizedLyricsView.setText("Não encontramos a letra automaticamente. Você ainda pode buscar pelo título ou colar uma letra LRC.");
+                        setStatus("Nenhuma letra correspondente encontrada para " + trackTitle + ".");
+                        return;
+                    }
+                    originalLyrics = result.text;
+                    originalView.setText(originalLyrics);
+                    translatedView.setText("Letra original carregada. Toque em TRADUZIR LETRA PARA PORTUGUÊS para criar a versão em português.");
+                    synchronizedLyricsView.setText(result.synchronizedLyrics
+                        ? "Letra sincronizada carregada desde o início. A linha ativa acompanhará a reprodução."
+                        : "Letra encontrada, mas sem timestamps LRC; a tradução inteira funciona, porém a sincronização por verso não está disponível.");
+                    setStatus("Letra carregada automaticamente · " + result.provider
+                        + (result.synchronizedLyrics ? " · sincronizada." : " · sem sincronização."));
+                    refreshSynchronizedLyrics();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (!destroyed && uri.equals(currentTrackUri)) {
+                        synchronizedLyricsView.setText("Falha ao consultar letras. Verifique a conexão e tente novamente.");
+                        setStatus("Falha ao buscar letra automática: " + safeMessage(error));
+                    }
+                });
+            }
+        });
     }
 
     private void findLyrics() {
@@ -270,7 +369,8 @@ public final class AiLanguageActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     originalLyrics = result.text;
-                    translatedLyrics = "";
+                    translatedPortugueseLyrics = "";
+                    translatedEnglishLyrics = "";
                     sourceLanguage = "und";
                     originalView.setText(originalLyrics);
                     translatedView.setText("A tradução aparecerá aqui.");
@@ -296,9 +396,9 @@ public final class AiLanguageActivity extends Activity {
             setStatus("Modo original selecionado.");
             refreshSynchronizedLyrics();
         } else if (!originalLyrics.isEmpty()) {
-            if (translatedLyrics.isEmpty()) translateLyrics();
+            if (getTranslatedLyrics(mode).isEmpty()) translateLyrics();
             else {
-                translatedView.setText(translatedLyrics);
+                translatedView.setText(getTranslatedLyrics(mode));
                 refreshSynchronizedLyrics();
             }
         }
@@ -321,7 +421,6 @@ public final class AiLanguageActivity extends Activity {
             return;
         }
         if ("original".equals(selectedMode)) {
-            translatedLyrics = originalLyrics;
             translatedView.setText(originalLyrics);
             refreshSynchronizedLyrics();
             setStatus("Modo original: nenhum processamento aplicado.");
@@ -354,7 +453,7 @@ public final class AiLanguageActivity extends Activity {
                     String same = source;
                     runOnUiThread(() -> {
                         sourceLanguage = detected;
-                        translatedLyrics = same;
+                        cacheTranslation(target, same);
                         translatedView.setText(same);
                         refreshSynchronizedLyrics();
                         setStatus("A letra já está no idioma escolhido.");
@@ -367,7 +466,7 @@ public final class AiLanguageActivity extends Activity {
                 translator = Translation.getClient(options);
                 Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().build()));
                 String result = translatePreservingLrc(source, translator);
-                translatedLyrics = result;
+                cacheTranslation(target, result);
                 sourceLanguage = detected;
                 runOnUiThread(() -> {
                     if (target.equals(selectedMode)) translatedView.setText(result);
@@ -419,11 +518,14 @@ public final class AiLanguageActivity extends Activity {
 
         if (uri.isEmpty()) {
             playbackTitle.setText("Nenhuma faixa ativa");
+            if (floatingTrackTitle != null) floatingTrackTitle.setText("Nenhuma música tocando");
             playbackArtist.setText("Abra a biblioteca e inicie uma música no SOUNDIFY.");
             playbackTime.setText("00:00 / 00:00");
             if (!userSeeking) playbackSeek.setProgress(0);
         } else {
             playbackTitle.setText(title.isEmpty() ? fileNameFromUri(uri) : title);
+            if (floatingTrackTitle != null) floatingTrackTitle.setText((title.isEmpty() ? fileNameFromUri(uri) : title) + (playing ? "  •  TOCANDO" : "  •  PAUSADO"));
+            maybeLoadLyricsForTrack(uri, title, artist, duration);
             playbackArtist.setText(artist + (playing ? "  ·  TOCANDO" : "  ·  PAUSADO"));
             playbackTime.setText(formatTime(position) + " / " + formatTime(duration));
             if (!userSeeking) {
@@ -445,7 +547,7 @@ public final class AiLanguageActivity extends Activity {
     }
 
     private void refreshSynchronizedLyrics(long positionMs) {
-        String display = "original".equals(selectedMode) ? originalLyrics : translatedLyrics;
+        String display = "original".equals(selectedMode) ? originalLyrics : getTranslatedLyrics(selectedMode);
         if (display == null || display.isEmpty()) {
             synchronizedLyricsView.setText("Carregue uma letra para acompanhar a reprodução.");
             return;
@@ -469,7 +571,7 @@ public final class AiLanguageActivity extends Activity {
             styled.setSpan(new ForegroundColorSpan(0xFF38BDF8), activeStart, activeEnd, 0);
             styled.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), activeStart, activeEnd, 0);
         }
-        if (!"original".equals(selectedMode) && translatedLyrics.isEmpty()) {
+        if (!"original".equals(selectedMode) && getTranslatedLyrics(selectedMode).isEmpty()) {
             synchronizedLyricsView.setText("Tradução ainda não carregada. Selecione o idioma e aguarde o processamento.");
         } else {
             synchronizedLyricsView.setText(styled);
