@@ -1,16 +1,122 @@
 package com.soundify.app;
-import android.app.Activity; import android.content.Intent; import android.net.Uri; import android.os.Build; import android.os.Bundle; import android.provider.Settings; import android.view.Gravity; import android.widget.Button; import android.widget.LinearLayout; import android.widget.TextView; import android.widget.Toast;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
 public final class MainActivity extends Activity {
- private static final int REQUEST_OVERLAY=7101; private TextView permissionStatus; private Button activateButton;
- @Override protected void onCreate(Bundle state){super.onCreate(state); LinearLayout root=new LinearLayout(this); root.setOrientation(1); root.setGravity(Gravity.CENTER); root.setPadding(dp(28),dp(32),dp(28),dp(32)); root.setBackgroundColor(0xFF070D19);
- TextView brand=new TextView(this); brand.setText("SOUNDIFY"); brand.setTextColor(0xFF38BDF8); brand.setTextSize(32); brand.setGravity(Gravity.CENTER); brand.setTypeface(null,android.graphics.Typeface.BOLD); root.addView(brand,new LinearLayout.LayoutParams(-1,dp(58)));
- TextView subtitle=new TextView(this); subtitle.setText("Seu espaço de música. Biblioteca, playlists e controles flutuantes."); subtitle.setTextColor(0xFFB8C7DA); subtitle.setTextSize(14); subtitle.setGravity(Gravity.CENTER); root.addView(subtitle,new LinearLayout.LayoutParams(-1,dp(72)));
- permissionStatus=new TextView(this); permissionStatus.setTextColor(0xFFCBD5E1); permissionStatus.setTextSize(13); permissionStatus.setGravity(Gravity.CENTER); root.addView(permissionStatus,new LinearLayout.LayoutParams(-1,dp(54)));
- activateButton=new Button(this); activateButton.setOnClickListener(v->activatePlayer()); root.addView(activateButton,new LinearLayout.LayoutParams(-1,dp(56)));
- TextView note=new TextView(this); note.setText("A autorização de sobreposição é controlada pelo Android. O painel só inicia após sua confirmação."); note.setTextColor(0xFF8193AA); note.setTextSize(12); note.setGravity(Gravity.CENTER); root.addView(note,new LinearLayout.LayoutParams(-1,dp(68))); setContentView(root); updatePermissionState();}
- @Override protected void onResume(){super.onResume();updatePermissionState();}
- private void activatePlayer(){if(Build.VERSION.SDK_INT>=23&&!Settings.canDrawOverlays(this)){startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())),REQUEST_OVERLAY);return;} Intent i=new Intent(this,FloatingPlayerService.class); try{if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);Toast.makeText(this,"SOUNDIFY está sendo ativado.",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Não foi possível iniciar: "+e.getMessage(),Toast.LENGTH_LONG).show();}}
- @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==REQUEST_OVERLAY){updatePermissionState();if(Build.VERSION.SDK_INT<23||Settings.canDrawOverlays(this))activatePlayer();else Toast.makeText(this,"Permissão não concedida.",Toast.LENGTH_LONG).show();}}
- private void updatePermissionState(){if(permissionStatus==null)return;boolean ok=Build.VERSION.SDK_INT<23||Settings.canDrawOverlays(this);permissionStatus.setText(ok?"Permissão de painel flutuante: autorizada":"Permissão de painel flutuante: necessária");if(activateButton!=null)activateButton.setText(ok?"ATIVAR REPRODUTOR FLUTUANTE":"AUTORIZAR PAINEL FLUTUANTE");}
- private int dp(float v){return(int)(v*getResources().getDisplayMetrics().density+0.5f);}
+    private static final int REQUEST_OVERLAY = 7101;
+    private TextView permissionStatus;
+    private Button activateButton;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        buildHome();
+        updatePermissionState();
+    }
+
+    private void buildHome() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER);
+        root.setPadding(dp(28), dp(32), dp(28), dp(32));
+        root.setBackgroundColor(0xFF070D19);
+
+        TextView brand = new TextView(this);
+        brand.setText("SOUNDIFY");
+        brand.setTextColor(0xFF38BDF8);
+        brand.setTextSize(32);
+        brand.setGravity(Gravity.CENTER);
+        brand.setTypeface(null, android.graphics.Typeface.BOLD);
+        root.addView(brand, new LinearLayout.LayoutParams(-1, dp(58)));
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Seu espaço de música. Biblioteca, playlists e controles flutuantes.");
+        subtitle.setTextColor(0xFFB8C7DA);
+        subtitle.setTextSize(14);
+        subtitle.setGravity(Gravity.CENTER);
+        root.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(72)));
+
+        Button localLibrary = new Button(this);
+        localLibrary.setText("ABRIR BIBLIOTECA LOCAL (MP3 / MP4)");
+        localLibrary.setOnClickListener(v ->
+                startActivity(new Intent(this, LocalMediaActivity.class)));
+        root.addView(localLibrary, new LinearLayout.LayoutParams(-1, dp(56)));
+
+        permissionStatus = new TextView(this);
+        permissionStatus.setTextColor(0xFFCBD5E1);
+        permissionStatus.setTextSize(13);
+        permissionStatus.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, dp(54));
+        statusParams.topMargin = dp(14);
+        root.addView(permissionStatus, statusParams);
+
+        activateButton = new Button(this);
+        activateButton.setOnClickListener(v -> activatePlayer());
+        root.addView(activateButton, new LinearLayout.LayoutParams(-1, dp(56)));
+
+        TextView note = new TextView(this);
+        note.setText("A autorização de sobreposição é controlada pelo Android. O painel só inicia após sua confirmação.");
+        note.setTextColor(0xFF8193AA);
+        note.setTextSize(12);
+        note.setGravity(Gravity.CENTER);
+        root.addView(note, new LinearLayout.LayoutParams(-1, dp(68)));
+        setContentView(root);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        updatePermissionState();
+    }
+
+    private void activatePlayer() {
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())), REQUEST_OVERLAY);
+            return;
+        }
+        Intent intent = new Intent(this, FloatingPlayerService.class);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent);
+            else startService(intent);
+            Toast.makeText(this, "SOUNDIFY está sendo ativado.", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Não foi possível iniciar: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_OVERLAY) {
+            updatePermissionState();
+            if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) activatePlayer();
+            else Toast.makeText(this, "Permissão não concedida.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void updatePermissionState() {
+        if (permissionStatus == null) return;
+        boolean allowed = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
+        permissionStatus.setText(allowed
+                ? "Permissão do painel flutuante: autorizada"
+                : "Permissão do painel flutuante: necessária");
+        if (activateButton != null) {
+            activateButton.setText(allowed
+                    ? "ATIVAR REPRODUTOR FLUTUANTE"
+                    : "AUTORIZAR PAINEL FLUTUANTE");
+        }
+    }
+
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
 }
