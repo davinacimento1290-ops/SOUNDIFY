@@ -47,9 +47,15 @@ public final class MainActivity extends Activity {
 
         Button localLibrary = new Button(this);
         localLibrary.setText("ABRIR BIBLIOTECA LOCAL (MP3 / MP4)");
-        localLibrary.setOnClickListener(v ->
-                startActivity(new Intent(this, LocalMediaActivity.class)));
+        localLibrary.setOnClickListener(v -> startActivity(new Intent(this, LocalMediaActivity.class)));
         root.addView(localLibrary, new LinearLayout.LayoutParams(-1, dp(56)));
+
+        Button aiLanguage = new Button(this);
+        aiLanguage.setText("AI LANGUAGE  ·  LETRAS E TRADUÇÃO");
+        aiLanguage.setOnClickListener(v -> startActivity(new Intent(this, AiLanguageActivity.class)));
+        LinearLayout.LayoutParams aiParams = new LinearLayout.LayoutParams(-1, dp(56));
+        aiParams.topMargin = dp(10);
+        root.addView(aiLanguage, aiParams);
 
         permissionStatus = new TextView(this);
         permissionStatus.setTextColor(0xFFCBD5E1);
@@ -89,8 +95,7 @@ public final class MainActivity extends Activity {
             else startService(intent);
             Toast.makeText(this, "SOUNDIFY está sendo ativado.", Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
-            Toast.makeText(this, "Não foi possível iniciar: " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Não foi possível iniciar: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -106,14 +111,10 @@ public final class MainActivity extends Activity {
     private void updatePermissionState() {
         if (permissionStatus == null) return;
         boolean allowed = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
-        permissionStatus.setText(allowed
-                ? "Permissão do painel flutuante: autorizada"
+        permissionStatus.setText(allowed ? "Permissão do painel flutuante: autorizada"
                 : "Permissão do painel flutuante: necessária");
-        if (activateButton != null) {
-            activateButton.setText(allowed
-                    ? "ATIVAR REPRODUTOR FLUTUANTE"
-                    : "AUTORIZAR PAINEL FLUTUANTE");
-        }
+        if (activateButton != null) activateButton.setText(allowed
+                ? "ATIVAR REPRODUTOR FLUTUANTE" : "AUTORIZAR PAINEL FLUTUANTE");
     }
 
     private int dp(float value) {
