@@ -171,7 +171,38 @@ public final class AiLanguageActivity extends Activity {
 
         section(root, "02  ·  AI SINGING");
         root.addView(text("Objetivo: gerar uma versão cantada em Português ou English a partir de uma gravação autorizada, mantendo uma opção para ouvir o áudio original.", 13, 0xFFB8C7DA, false), params(0, 0, 0, 8));
-        singingStatus = text("PENDENTE — ainda não há um modelo de síntese/conversão vocal integrado ao SOUNDIFY. Não vou simular uma conversão com voz falada nem apresentar um botão falso. Para ativar esta função, é necessário integrar e validar um modelo de canto compatível com Android e com licença adequada.", 13, 0xFFFBBF24, false);
+        EditText huggingFaceToken = new EditText(this);
+        huggingFaceToken.setSingleLine(true);
+        huggingFaceToken.setHint("Cole o token aqui");
+        huggingFaceToken.setHintTextColor(0xFF718096);
+        huggingFaceToken.setTextColor(Color.WHITE);
+        huggingFaceToken.setTextSize(14);
+        huggingFaceToken.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        huggingFaceToken.setBackgroundColor(0xFF142238);
+        root.addView(huggingFaceToken, params(0, 8, 0, 5));
+
+        Button saveToken = button("SALVAR");
+        saveToken.setOnClickListener(v -> {
+            String token = huggingFaceToken.getText().toString().trim();
+            if (token.isEmpty()) {
+                setStatus("Cole o token antes de salvar.");
+                return;
+            }
+            try {
+                HuggingFaceTokenStore.save(this, token);
+                huggingFaceToken.setText("");
+                setStatus("Token salvo com criptografia neste aparelho. Ele não foi enviado ao GitHub.");
+            } catch (Exception error) {
+                setStatus("Não foi possível proteger o token: " + safeMessage(error));
+            }
+        });
+        root.addView(saveToken, params(0, 0, 0, 8));
+
+        boolean hasSavedToken = getSharedPreferences("soundify_secure_credentials", MODE_PRIVATE)
+                .contains("hf_token_ciphertext");
+        singingStatus = text(hasSavedToken
+                ? "TOKEN SALVO NESTE APARELHO · O motor de canto ainda precisa ser conectado e validado."
+                : "PENDENTE — ainda não há um modelo de síntese/conversão vocal integrado ao SOUNDIFY.", 13, 0xFFFBBF24, false);
         root.addView(singingStatus, params(0, 0, 0, 8));
         root.addView(text("Quando o motor vocal estiver integrado, as versões Original, Português e English serão selecionadas aqui, dentro desta mesma aba.", 12, 0xFF8193AA, false));
 
