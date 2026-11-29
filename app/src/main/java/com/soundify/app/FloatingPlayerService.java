@@ -80,6 +80,7 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -134,6 +135,9 @@ public class FloatingPlayerService extends Service {
     private TextView lyricsDisplay;
     private ScrollView lyricsScroll;
     private final HashMap<String, String> trackLyrics = new HashMap<>();
+    private final HashMap<String, String> translatedLyricsCache = new HashMap<>();
+    private final HashSet<String> lyricTranslationsInFlight = new HashSet<>();
+    private String lyricsLanguageMode = "original";
     private final LyricsRepository lyricsRepository = new LyricsRepository();
     private final JSONObject lyricLookupChecked = new JSONObject();
     private boolean lyricsScanRunning = false;
@@ -2498,47 +2502,126 @@ public class FloatingPlayerService extends Service {
         Button back = button("‹  Voltar à central");
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
         back.setOnClickListener(v -> showPlayerHome());
-        TextView heading = text("LETRAS DA MÚSICA", 15, Color.rgb(103, 232, 249), true);
+
+        TextView heading = text("AI LANGUAGE · LETRAS SINCRONIZADAS", 15, Color.rgb(103, 232, 249), true);
         playerModuleScreen.addView(heading, new LinearLayout.LayoutParams(-1, dp(40)));
         currentLyricsUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : null;
         lastRenderedLyricsUri = null;
         lastRenderedLyricsText = null;
         lastRenderedLyricsLine = Integer.MIN_VALUE;
+
+        TextView track = text(currentLyricsUri == null ? "Nenhuma música selecionada"
+            : trackTitle(currentLyricsUri), 13, Color.WHITE, true);
+        playerModuleScreen.addView(track, new LinearLayout.LayoutParams(-1, dp(30)));
+
+        LinearLayout modes = new LinearLayout(this);
+        modes.setOrientation(LinearLayout.HORIZONTAL);
+        Button originalMode = button("ORIGINAL");
+        Button portugueseMode = button("PORTUGUÊS");
+        Button englishMode = button("ENGLISH");
+        LinearLayout.LayoutParams modeParams = new LinearLayout.LayoutParams(0, dp(42), 1);
+        modeParams.setMargins(dp(2), dp(3), dp(2), dp(5));
+        modes.addView(originalMode, new LinearLayout.LayoutParams(modeParams));
+        modes.addView(portugueseMode, new LinearLayout.LayoutParams(modeParams));
+        modes.addView(englishMode, new LinearLayout.LayoutParams(modeParams));
+        playerModuleScreen.addView(modes);
+        originalMode.setOnClickListener(v -> selectLyricsLanguage("original"));
+        portugueseMode.setOnClickListener(v -> selectLyricsLanguage("pt"));
+        englishMode.setOnClickListener(v -> selectLyricsLanguage("en"));
+
+        TextView captionLabel = text("LEGENDA · O ÁUDIO ORIGINAL CONTINUA TOCANDO", 10,
+            Color.rgb(191, 219, 254), true);
+        captionLabel.setPadding(dp(2), dp(6), dp(2), dp(5));
+        playerModuleScreen.addView(captionLabel);
+        lyricsScroll = new ScrollView(this);
+        lyricsScroll.setVerticalScrollBarEnabled(false);
+        lyricsDisplay = text("A letra sincronizada aparecerá aqui durante a reprodução.", 15,
+            Color.WHITE, true);
+        lyricsDisplay.setPadding(dp(13), dp(14), dp(13), dp(14));
+        lyricsDisplay.setBackground(background(Color.rgb(10, 76, 166), Color.rgb(35, 119, 210), 12));
+        lyricsScroll.addView(lyricsDisplay);
+        LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(-1, dp(150));
+        lyricsParams.topMargin = dp(3);
+        lyricsParams.bottomMargin = dp(8);
+        playerModuleScreen.addView(lyricsScroll, lyricsParams);
+
+        TextView translationInfo = text("A tradução normal é processada no aparelho, sem token e sem alterar a música em inglês. Os timestamps LRC são preservados.", 11,
+            Color.rgb(170, 190, 215), false);
+        playerModuleScreen.addView(translationInfo, new LinearLayout.LayoutParams(-1, -2));
+
         EditText editor = new EditText(this);
         editor.setTextSize(12);
         editor.setTextColor(Color.WHITE);
         editor.setHintTextColor(Color.rgb(125, 145, 170));
         editor.setGravity(Gravity.TOP | Gravity.START);
-        editor.setMinLines(5);
-        editor.setMaxLines(9);
-        editor.setHint("[00:12.00] Primeira linha\n[00:17.50] Segunda linha\nOu letras sem marcação de tempo");
+        editor.setMinLines(3);
+        editor.setMaxLines(7);
+        editor.setHint("[00:12.00] Primeira linha\n[00:17.50] Segunda linha\nCole uma letra LRC ou texto");
         editor.setText(currentLyricsUri == null || !trackLyrics.containsKey(currentLyricsUri) ? "" : trackLyrics.get(currentLyricsUri));
-        playerModuleScreen.addView(editor, new LinearLayout.LayoutParams(-1, dp(150)));
-        Button save = button("SALVAR LETRA");
+        playerModuleScreen.addView(editor, new LinearLayout.LayoutParams(-1, dp(112)));
+        Button save = button("SALVAR / ATUALIZAR LETRA");
         playerModuleScreen.addView(save, new LinearLayout.LayoutParams(-1, dp(42)));
         save.setOnClickListener(v -> {
             if (currentLyricsUri == null) {
                 setMusicStatus("Selecione ou reproduza uma música antes de salvar a letra.");
                 return;
             }
-            trackLyrics.put(currentLyricsUri, editor.getText().toString());
+            String value = editor.getText().toString().trim();
+            if (value.isEmpty()) {
+                setMusicStatus("A letra está vazia. Nada foi alterado.");
+                return;
+            }
+            trackLyrics.put(currentLyricsUri, value);
+            translatedLyricsCache.remove(currentLyricsUri + "|pt");
+            translatedLyricsCache.remove(currentLyricsUri + "|en");
             persistMusicCollections();
+            lastRenderedLyricsUri = null;
             renderLyricsAtCurrentPosition();
-            setMusicStatus("Letra salva para esta música.");
+            setMusicStatus("Letra salva. Selecione Português ou English para traduzir.");
         });
-        lyricsScroll = new ScrollView(this);
-        lyricsScroll.setVerticalScrollBarEnabled(false);
-        lyricsDisplay = text("A letra sincronizada aparecerá aqui durante a reprodução.", 13,
-            Color.rgb(190, 205, 225), false);
-        lyricsDisplay.setPadding(dp(10), dp(12), dp(10), dp(12));
-        lyricsScroll.addView(lyricsDisplay);
-        LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(-1, dp(150));
-        lyricsParams.topMargin = dp(6);
-        playerModuleScreen.addView(lyricsScroll, lyricsParams);
-        renderLyricsAtCurrentPosition();
+
+        TextView singingHeading = text("AI SINGING", 13, Color.rgb(103, 232, 249), true);
+        LinearLayout.LayoutParams singingHeadingParams = new LinearLayout.LayoutParams(-1, dp(34));
+        singingHeadingParams.topMargin = dp(12);
+        playerModuleScreen.addView(singingHeading, singingHeadingParams);
+        EditText tokenInput = new EditText(this);
+        tokenInput.setSingleLine(true);
+        tokenInput.setTextColor(Color.WHITE);
+        tokenInput.setHintTextColor(Color.rgb(125, 145, 170));
+        tokenInput.setHint("Token Hugging Face (armazenado criptografado)");
+        tokenInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        playerModuleScreen.addView(tokenInput, new LinearLayout.LayoutParams(-1, dp(48)));
+        Button saveToken = button("SALVAR TOKEN PROTEGIDO");
+        playerModuleScreen.addView(saveToken, new LinearLayout.LayoutParams(-1, dp(40)));
+        saveToken.setOnClickListener(v -> {
+            String token = tokenInput.getText().toString().trim();
+            if (token.isEmpty()) {
+                setMusicStatus("Informe o token antes de salvar.");
+                return;
+            }
+            try {
+                HuggingFaceTokenStore.save(this, token);
+                tokenInput.setText("");
+                setMusicStatus("Token protegido no Android Keystore deste aparelho.");
+            } catch (Exception error) {
+                setMusicStatus("Falha ao proteger o token: " + error.getMessage());
+            }
+        });
+        TextView singingInfo = text("O token está protegido, mas ainda não existe um provedor/modelo validado de conversão vocal que preserve a melodia. Nenhum áudio será enviado automaticamente.", 11,
+            Color.rgb(170, 190, 215), false);
+        LinearLayout.LayoutParams singingInfoParams = new LinearLayout.LayoutParams(-1, -2);
+        singingInfoParams.topMargin = dp(5);
+        playerModuleScreen.addView(singingInfo, singingInfoParams);
+        Button generateSinging = button("GERAR VERSÃO CANTADA · PROVEDOR PENDENTE");
+        generateSinging.setEnabled(false);
+        playerModuleScreen.addView(generateSinging, new LinearLayout.LayoutParams(-1, dp(42)));
+
         Button refreshLyrics = button("BUSCAR LETRAS AUTOMATICAMENTE");
-        playerModuleScreen.addView(refreshLyrics, new LinearLayout.LayoutParams(-1, dp(42)));
+        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(-1, dp(42));
+        refreshParams.topMargin = dp(9);
+        playerModuleScreen.addView(refreshLyrics, refreshParams);
         refreshLyrics.setOnClickListener(v -> {
             if (lyricsScanRunning) {
                 setMusicStatus("A busca automática já está em andamento.");
@@ -2547,10 +2630,12 @@ public class FloatingPlayerService extends Service {
             for (String uri : new ArrayList<>(musicUris)) lyricLookupChecked.remove(uri);
             persistMusicPlaylist();
             scanExistingTracksForEmbeddedLyrics();
-            setMusicStatus("Busca automática de letras iniciada para a biblioteca.");
+            setMusicStatus("Busca automática iniciada. O catálogo pode não ter todas as músicas.");
         });
-        playerModuleScreen.addView(text("O SOUNDIFY procura letras disponíveis para suas músicas e prioriza versões sincronizadas. A disponibilidade depende dos catálogos.", 11,
-            Color.rgb(150, 170, 195), false));
+        if (currentLyricsUri != null && !trackLyrics.containsKey(currentLyricsUri)) {
+            scanExistingTracksForEmbeddedLyrics();
+        }
+        renderLyricsAtCurrentPosition();
     }
 
     private int findActiveLyricLine(String lyrics, String[] lines, long positionMs) {
@@ -2562,13 +2647,64 @@ public class FloatingPlayerService extends Service {
         return line >= 0 && line < lines.length ? line : -1;
     }
 
+    private void selectLyricsLanguage(String mode) {
+        lyricsLanguageMode = mode == null ? "original" : mode;
+        lastRenderedLyricsUri = null;
+        lastRenderedLyricsText = null;
+        lastRenderedLyricsLine = Integer.MIN_VALUE;
+        renderLyricsAtCurrentPosition();
+        if ("original".equals(lyricsLanguageMode)) {
+            setMusicStatus("Letra original selecionada. O áudio permanece inalterado.");
+        }
+    }
+
+    private void ensureLyricsTranslation(String uri, String source, String target) {
+        if (uri == null || source == null || source.trim().isEmpty()) return;
+        String key = uri + "|" + target;
+        if (translatedLyricsCache.containsKey(key) || lyricTranslationsInFlight.contains(key)) return;
+        lyricTranslationsInFlight.add(key);
+        if (lyricsDisplay != null) {
+            lyricsDisplay.setText("Preparando tradução no aparelho…\nA música original continua tocando.");
+        }
+        lyricsExecutor.execute(() -> {
+            String translated = null;
+            Exception failure = null;
+            try {
+                translated = LyricsTranslationEngine.translate(source, target);
+            } catch (Exception error) {
+                failure = error;
+            }
+            final String result = translated;
+            final Exception error = failure;
+            if (serviceDestroyed) return;
+            handler.post(() -> {
+                lyricTranslationsInFlight.remove(key);
+                if (result != null) {
+                    translatedLyricsCache.put(key, result);
+                    setMusicStatus("Tradução " + ("pt".equals(target) ? "portuguesa" : "inglesa")
+                        + " concluída no aparelho. Timestamps preservados.");
+                } else {
+                    setMusicStatus("Não foi possível traduzir a letra: "
+                        + (error == null ? "erro desconhecido" : error.getMessage()));
+                }
+                if (uri.equals(currentLyricsUri)
+                        || (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+                            && uri.equals(musicUris.get(currentMusicIndex)))) {
+                    lastRenderedLyricsUri = null;
+                    lastRenderedLyricsText = null;
+                    lastRenderedLyricsLine = Integer.MIN_VALUE;
+                    renderLyricsAtCurrentPosition();
+                }
+            });
+        });
+    }
+
     private void renderLyricsAtCurrentPosition() {
         if (lyricsDisplay == null) return;
         String uri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : currentLyricsUri;
-        String lyrics = uri == null ? "" : trackLyrics.containsKey(uri) ? trackLyrics.get(uri) : "";
-        String[] lines = lyrics.split("\\r?\\n");
-        if (lines.length == 0 || lyrics.trim().isEmpty()) {
+        String original = uri == null ? "" : trackLyrics.containsKey(uri) ? trackLyrics.get(uri) : "";
+        if (original.trim().isEmpty()) {
             String emptyMessage = "Nenhuma letra encontrada ainda. A busca automática continuará quando houver metadados.";
             if (!emptyMessage.contentEquals(lyricsDisplay.getText())) lyricsDisplay.setText(emptyMessage);
             lastRenderedLyricsUri = uri;
@@ -2576,6 +2712,19 @@ public class FloatingPlayerService extends Service {
             lastRenderedLyricsLine = -1;
             return;
         }
+
+        String lyrics = original;
+        if (!"original".equals(lyricsLanguageMode)) {
+            String key = uri + "|" + lyricsLanguageMode;
+            String translated = translatedLyricsCache.get(key);
+            if (translated == null) {
+                ensureLyricsTranslation(uri, original, lyricsLanguageMode);
+                return;
+            }
+            lyrics = translated;
+        }
+
+        String[] lines = lyrics.split("\\r?\\n");
         long position = 0L;
         try { if (musicPlayer != null) position = Math.max(0L, musicPlayer.getCurrentPosition()); }
         catch (Exception ignored) { }
@@ -2588,11 +2737,11 @@ public class FloatingPlayerService extends Service {
         SpannableStringBuilder styled = new SpannableStringBuilder();
         for (int i = 0; i < lines.length; i++) {
             int start = styled.length();
-            String visible = lines[i].replaceFirst("^\\s*\\[\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]\\s*", "");
+            String visible = lines[i].replaceFirst("^\\s*(?:\\[[0-9]{1,3}:[0-9]{2}(?:[.:][0-9]{1,3})?\\])+\\s*", "");
             styled.append(visible);
             if (i < lines.length - 1) styled.append('\n');
             if (i == activeLine) {
-                styled.setSpan(new ForegroundColorSpan(Color.rgb(103, 232, 249)), start, styled.length(), 0);
+                styled.setSpan(new ForegroundColorSpan(Color.WHITE), start, styled.length(), 0);
                 styled.setSpan(new StyleSpan(Typeface.BOLD), start, styled.length(), 0);
             }
         }
