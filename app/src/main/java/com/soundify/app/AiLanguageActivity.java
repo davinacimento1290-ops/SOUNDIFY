@@ -363,12 +363,12 @@ public final class AiLanguageActivity extends Activity {
                 prefix = matcher.group(1);
                 body = matcher.group(2);
             } else if (LRC_METADATA.matcher(line).matches()) {
-                if (output.length() > 0) output.append('\\n');
+                if (output.length() > 0) output.append((char) 10);
                 output.append(line);
                 continue;
             }
             String translated = body.trim().isEmpty() ? body : Tasks.await(translator.translate(body));
-            if (output.length() > 0) output.append('\\n');
+            if (output.length() > 0) output.append((char) 10);
             output.append(prefix).append(translated);
         }
         return output.toString();
@@ -432,7 +432,7 @@ public final class AiLanguageActivity extends Activity {
                 activeStart = start;
                 activeEnd = styled.length();
             }
-            if (i < lines.length - 1) styled.append('\\n');
+            if (i < lines.length - 1) styled.append((char) 10);
         }
         if (activeStart >= 0 && activeEnd > activeStart) {
             styled.setSpan(new ForegroundColorSpan(0xFF38BDF8), activeStart, activeEnd, 0);
