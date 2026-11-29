@@ -92,6 +92,7 @@ public class FloatingPlayerService extends Service {
     public static final String ACTION_TOGGLE_PLAYBACK = "com.soundify.app.TOGGLE_PLAYBACK";
     public static final String ACTION_NEXT_TRACK = "com.soundify.app.NEXT_TRACK";
     public static final String ACTION_PREVIOUS_TRACK = "com.soundify.app.PREVIOUS_TRACK";
+    public static final String ACTION_SEEK_TO = "com.soundify.app.SEEK_TO";
     private static final String CHANNEL_ID = "soundify_music_playback";
     private static final int NOTIFICATION_ID = 4103;
 
@@ -239,6 +240,21 @@ public class FloatingPlayerService extends Service {
             playNextMusic();
         } else if (intent != null && ACTION_PREVIOUS_TRACK.equals(intent.getAction())) {
             playPreviousMusic();
+        } else if (intent != null && ACTION_SEEK_TO.equals(intent.getAction())) {
+            long position = Math.max(0L, intent.getLongExtra("position_ms", 0L));
+            if (musicPlayer != null) {
+                try {
+                    long duration = musicPlayer.getDuration();
+                    musicPlayer.seekTo(duration > 0L ? Math.min(position, duration) : position);
+                    lastRenderedLyricsUri = null;
+                    renderLyricsAtCurrentPosition();
+                    updatePlaybackProgressNow();
+                    persistPlaybackSession();
+                    updateForegroundMusicNotification();
+                } catch (Exception error) {
+                    android.util.Log.e("SOUNDIFY_PLAYBACK", "Falha ao buscar posição solicitada pelo AI LANGUAGE", error);
+                }
+            }
         }
         return START_STICKY;
     }
@@ -4093,10 +4109,17 @@ public class FloatingPlayerService extends Service {
         } catch (Exception ignored) { }
         JSONArray queue = new JSONArray();
         for (String item : playbackQueue) queue.put(item);
+        long duration = 0L;
+        try { if (musicPlayer != null) duration = Math.max(0L, musicPlayer.getDuration()); } catch (Exception ignored) { }
+        JSONObject currentMetadata = metadataFor(uri);
         android.content.SharedPreferences.Editor edit = prefs.edit()
             .putString("session_uri", uri)
+            .putString("session_title", trackTitle(uri))
+            .putString("session_artist", currentMetadata.optString("artist", "Artista desconhecido"))
             .putInt("session_position", position)
+            .putInt("session_duration", (int) Math.min(Integer.MAX_VALUE, duration))
             .putBoolean("session_playing", playing)
+            .putLong("session_updated_at", System.currentTimeMillis())
             .putString("session_queue", queue.toString())
             .putString("playback_queue", queue.toString());
         if (prefs.getBoolean("save_playback_position", true)) edit.apply();
