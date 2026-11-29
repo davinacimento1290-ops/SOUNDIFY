@@ -92,7 +92,7 @@ public class FloatingPlayerService extends Service {
     public static final String ACTION_TOGGLE_PLAYBACK = "com.soundify.app.TOGGLE_PLAYBACK";
     public static final String ACTION_NEXT_TRACK = "com.soundify.app.NEXT_TRACK";
     public static final String ACTION_PREVIOUS_TRACK = "com.soundify.app.PREVIOUS_TRACK";
-    private static final String CHANNEL_ID = "soundify_music_playback"
+    private static final String CHANNEL_ID = "soundify_music_playback";
     private static final int NOTIFICATION_ID = 4103;
 
     private WindowManager windowManager;
@@ -550,7 +550,7 @@ public class FloatingPlayerService extends Service {
 
         playerContent = new LinearLayout(this);
         playerContent.setOrientation(LinearLayout.VERTICAL);
-        playerContent.setVisibility(View.VISIBLE)
+        playerContent.setVisibility(View.VISIBLE);
 
         // Central de módulos: cada recurso abre sua própria tela dentro do Reprodutor.
         playerHome = new LinearLayout(this);
