@@ -7,7 +7,6 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-
     <application
         android:allowBackup="true"
         android:usesCleartextTraffic="false"
@@ -15,28 +14,17 @@
         android:theme="@style/AppTheme"
         android:hardwareAccelerated="true"
         android:supportsRtl="true">
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:screenOrientation="portrait">
+        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <activity android:name=".AiLanguageActivity" android:exported="false"
-            android:screenOrientation="portrait" />
-        <activity android:name=".LocalMediaActivity" android:exported="false"
-            android:screenOrientation="portrait" />
-        <activity android:name=".MusicFeaturePermissionActivity" android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <activity name=".MusicPickerActivity" android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".AiLanguageActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".LocalMediaActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".MusicFeaturePermissionActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".MusicPickerActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".MusicBackupActivity" />
-
-        <service android:name=".FloatingPlayerService" android:exported="false"
-            android:stopWithTask="false" android:foregroundServiceType="mediaPlayback" />
+        <service android:name=".FloatingPlayerService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="mediaPlayback" />
     </application>
 </manifest>
