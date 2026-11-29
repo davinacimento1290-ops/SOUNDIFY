@@ -66,12 +66,12 @@ final class LyricsTranslationEngine {
                     prefix = matcher.group(1);
                     body = matcher.group(2);
                 } else if (METADATA.matcher(line).matches()) {
-                    if (output.length() > 0) output.append('\\n');
+                    if (output.length() > 0) output.append((char) 10);
                     output.append(line);
                     continue;
                 }
                 String translated = body.trim().isEmpty() ? body : Tasks.await(translator.translate(body));
-                if (output.length() > 0) output.append('\\n');
+                if (output.length() > 0) output.append((char) 10);
                 output.append(prefix).append(translated);
             }
             return output.toString();
