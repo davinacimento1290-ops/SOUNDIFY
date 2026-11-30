@@ -126,6 +126,4 @@ pip install -r requirements-dev.txt
 PYTHONPATH=. pytest -q
 ```
 
-This implementation is backend code only. The Android screen has not yet been
-migrated to the two-audio SVC workflow, no GPU worker has been deployed, and no
-real model inference has been run in this repository's environment.
+This implementation now includes the Android two-audio SVC workflow (clean reference vocal + source song), authenticated upload, status polling, protected WAV download, and in-app playback. The Android app has not yet been verified on a physical device. No GPU worker has been deployed, and no real model inference has been run in this repository's environment.
