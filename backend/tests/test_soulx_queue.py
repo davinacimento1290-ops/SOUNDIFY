@@ -102,3 +102,32 @@ def test_soulx_queue_enforces_active_limit_inside_transaction(tmp_path, monkeypa
             max_active=1,
         )
     assert soulx_queue.count_active("user-1") == 1
+
+
+def test_soulx_queue_enforces_hourly_limit_transactionally(tmp_path, monkeypatch):
+    import pytest
+    from app.soulx_queue import GenerationRateLimitExceeded
+
+    database = tmp_path / "soundify.sqlite3"
+    _database(database)
+    monkeypatch.setenv("DATABASE_PATH", str(database))
+    soulx_queue.enqueue(
+        task_id="sx_hour_1",
+        user_id="user-1",
+        reference_path="ref.wav",
+        source_path="src.wav",
+        workspace_path="job",
+        max_active=2,
+        max_per_hour=1,
+    )
+
+    with pytest.raises(GenerationRateLimitExceeded):
+        soulx_queue.enqueue(
+            task_id="sx_hour_2",
+            user_id="user-1",
+            reference_path="ref2.wav",
+            source_path="src2.wav",
+            workspace_path="job2",
+            max_active=2,
+            max_per_hour=1,
+        )
