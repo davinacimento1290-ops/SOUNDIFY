@@ -128,3 +128,14 @@ def fail(task_id: str, message: str) -> None:
             raise RuntimeError("SoulX job is not in processing state.")
     finally:
         connection.close()
+
+def count_active(user_id: str) -> int:
+    connection = _connect()
+    try:
+        row = connection.execute(
+            "SELECT COUNT(*) AS total FROM soulx_jobs WHERE user_id=? AND status IN ('queued','processing')",
+            (user_id,),
+        ).fetchone()
+        return int(row["total"])
+    finally:
+        connection.close()
