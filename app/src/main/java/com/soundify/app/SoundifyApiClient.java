@@ -96,6 +96,115 @@ final class SoundifyApiClient {
         }
     }
 
+    static JSONObject createVoiceConversion(File referenceAudio, String referenceFilename,
+                                              File sourceAudio, String sourceFilename,
+                                              String token) throws Exception {
+        if (referenceAudio == null || !referenceAudio.isFile()
+                || sourceAudio == null || !sourceAudio.isFile()) {
+            throw new IOException("Selecione o áudio de referência e a música de origem.");
+        }
+        if (!SoundverseUploadPolicy.isAllowed(referenceAudio.length())
+                || !SoundverseUploadPolicy.isAllowed(sourceAudio.length())) {
+            throw new IOException("Cada arquivo deve ter até 60 MiB.");
+        }
+        if (token == null || token.isEmpty()) throw new IOException("Entre na sua conta SOUNDIFY primeiro.");
+
+        String boundary = "----SoundifySoulXBoundary" + System.nanoTime();
+        HttpURLConnection connection = (HttpURLConnection) new URL(requireBase() + "/v1/voice-conversions").openConnection();
+        connection.setRequestMethod("POST");
+        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        connection.setReadTimeout(READ_TIMEOUT_MS);
+        connection.setDoOutput(true);
+        connection.setChunkedStreamingMode(64 * 1024);
+        connection.setRequestProperty("Authorization", "Bearer " + token);
+        connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        try {
+            OutputStream raw = new BufferedOutputStream(connection.getOutputStream());
+            writeAudioPart(raw, boundary, "reference_audio", referenceAudio, referenceFilename);
+            writeAudioPart(raw, boundary, "audio", sourceAudio, sourceFilename);
+            writeAscii(raw, "--" + boundary + "--\\r\\n");
+            raw.flush();
+            raw.close();
+            return readJsonResponse(connection);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static void writeAudioPart(OutputStream output, String boundary, String field,
+                                       File audio, String filename) throws IOException {
+        writeAscii(output, "--" + boundary + "\\r\\n");
+        writeAscii(output, "Content-Disposition: form-data; name=\\"" + field
+                + "\\"; filename=\\"" + safeFilename(filename) + "\\"\\r\\n");
+        writeAscii(output, "Content-Type: " + mimeFor(filename) + "\\r\\n\\r\\n");
+        try (InputStream input = new BufferedInputStream(new java.io.FileInputStream(audio))) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            long sent = 0;
+            while ((read = input.read(buffer)) != -1) {
+                sent += read;
+                if (sent > SoundverseUploadPolicy.MAX_FILE_BYTES) {
+                    throw new IOException("O arquivo ultrapassou o limite de 60 MiB.");
+                }
+                output.write(buffer, 0, read);
+            }
+        }
+        writeAscii(output, "\\r\\n");
+    }
+
+    static JSONObject getVoiceConversion(String taskId, String token) throws Exception {
+        String encoded = URLEncoder.encode(taskId, "UTF-8").replace("+", "%20");
+        return authenticatedGet("/v1/voice-conversions/" + encoded, token);
+    }
+
+    static File downloadVoiceConversion(String taskId, String token, File destination) throws Exception {
+        String encoded = URLEncoder.encode(taskId, "UTF-8").replace("+", "%20");
+        HttpURLConnection connection = (HttpURLConnection) new URL(
+                requireBase() + "/v1/voice-conversions/" + encoded + "/audio").openConnection();
+        connection.setRequestMethod("GET");
+        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        connection.setReadTimeout(READ_TIMEOUT_MS);
+        connection.setRequestProperty("Authorization", "Bearer " + token);
+        connection.setRequestProperty("Accept", "audio/wav");
+        File temp = new File(destination.getParentFile(), destination.getName() + ".part");
+        long total = 0;
+        try {
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) {
+                InputStream error = connection.getErrorStream();
+                StringBuilder detail = new StringBuilder();
+                if (error != null) {
+                    try (InputStream input = error) {
+                        byte[] buffer = new byte[4096];
+                        int read;
+                        while ((read = input.read(buffer)) != -1) detail.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
+                    }
+                }
+                throw new IOException("Download SoulX falhou (HTTP " + code + "): " + detail);
+            }
+            try (InputStream input = new BufferedInputStream(connection.getInputStream());
+                 OutputStream output = new BufferedOutputStream(new FileOutputStream(temp))) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    total += read;
+                    if (total > MAX_OUTPUT_BYTES) throw new IOException("O áudio gerado excedeu o limite de armazenamento.");
+                    output.write(buffer, 0, read);
+                }
+            }
+            if (total == 0) throw new IOException("O áudio SoulX recebido está vazio.");
+            if (destination.exists() && !destination.delete()) throw new IOException("Não foi possível substituir o áudio anterior.");
+            if (!temp.renameTo(destination)) throw new IOException("Não foi possível finalizar o áudio SoulX.");
+            return destination;
+        } catch (Exception error) {
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
+            throw error;
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     static JSONObject getJob(String taskId, String token) throws Exception {
         String encoded = URLEncoder.encode(taskId, "UTF-8").replace("+", "%20");
         return authenticatedGet("/v1/jobs/" + encoded, token);
