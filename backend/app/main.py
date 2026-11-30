@@ -3,7 +3,9 @@ from pathlib import Path
 import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer\n\nfrom app import soulx_queue
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from app import soulx_queue
 
 app = FastAPI(title="SOUNDIFY API", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
 auth = HTTPBearer(auto_error=False)
