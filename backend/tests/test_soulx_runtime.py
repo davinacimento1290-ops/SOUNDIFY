@@ -34,6 +34,8 @@ def test_runtime_runs_reference_preprocess_source_preprocess_and_svc(tmp_path, m
             save_dir.mkdir(parents=True, exist_ok=True)
             (save_dir / "vocal.wav").write_bytes(b"vocal")
             (save_dir / "vocal_f0.npy").write_bytes(b"f0")
+            if command[command.index("--vocal_sep") + 1] == "True":
+                (save_dir / "acc.wav").write_bytes(b"accompaniment")
         elif "cli.inference_svc" in command:
             output_dir = Path(command[command.index("--save_dir") + 1])
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -42,13 +44,21 @@ def test_runtime_runs_reference_preprocess_source_preprocess_and_svc(tmp_path, m
     monkeypatch.setenv("SOULX_ROOT", str(root))
     monkeypatch.setattr(soulx_runtime, "_run", fake_run)
 
+    def fake_mix(vocal, accompaniment, output):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"mixed-audio")
+        return output
+
+    monkeypatch.setattr(soulx_runtime, "_mix_with_accompaniment", fake_mix)
+
     result = soulx_runtime.run_voice_conversion(
         reference_audio=reference,
         source_audio=source,
         workspace=tmp_path / "job",
     )
 
-    assert result.read_bytes() == b"generated"
+    assert result.name == "generated_mix.wav"
+    assert result.read_bytes() == b"mixed-audio"
     assert len(calls) == 3
     assert calls[0][0][calls[0][0].index("--vocal_sep") + 1] == "False"
     assert calls[1][0][calls[1][0].index("--vocal_sep") + 1] == "True"
