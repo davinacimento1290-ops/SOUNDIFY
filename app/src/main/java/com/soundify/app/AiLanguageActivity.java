@@ -179,8 +179,8 @@ public final class AiLanguageActivity extends Activity {
         root.addView(translatedView, params(0, 6, 0, 12));
 
         section(root, "02  ·  AI SINGING");
-        root.addView(text("Objetivo: gerar uma versão cantada em Português ou English a partir de uma gravação autorizada, mantendo uma opção para ouvir o áudio original.", 13, 0xFFB8C7DA, false), params(0, 0, 0, 8));
-        Button soundverse = button("ABRIR INTEGRAÇÃO SOUNDVERSE");
+        root.addView(text("O conversor SVC altera o timbre e preserva letra e melodia. A síntese SVS para cantar letras traduzidas é um pipeline separado e ainda está em desenvolvimento.", 13, 0xFFB8C7DA, false), params(0, 0, 0, 8));
+        Button soundverse = button("ABRIR CONVERSOR SOULX-SVC");
         soundverse.setOnClickListener(v -> startActivity(new Intent(AiLanguageActivity.this, SoundverseActivity.class)));
         root.addView(soundverse, params(0, 0, 0, 8));
 
@@ -214,10 +214,10 @@ public final class AiLanguageActivity extends Activity {
         boolean hasSavedToken = getSharedPreferences("soundify_secure_credentials", MODE_PRIVATE)
                 .contains("hf_token_ciphertext");
         singingStatus = text(hasSavedToken
-                ? "TOKEN SALVO NESTE APARELHO · O motor de canto ainda precisa ser conectado e validado."
-                : "PENDENTE — ainda não há um modelo de síntese/conversão vocal integrado ao SOUNDIFY.", 13, 0xFFFBBF24, false);
+                ? "TOKEN SALVO NESTE APARELHO · SVC e SVS ainda dependem do worker GPU e dos modelos oficiais."
+                : "PENDENTE — o código de síntese SVS está em construção; nenhuma geração real foi validada.", 13, 0xFFFBBF24, false);
         root.addView(singingStatus, params(0, 0, 0, 8));
-        root.addView(text("Quando o motor vocal estiver integrado, as versões Original, Português e English serão selecionadas aqui, dentro desta mesma aba.", 12, 0xFF8193AA, false));
+        root.addView(text("A tradução de letras no aparelho não gera canto. A síntese oficial atual aceita fonemas em inglês, mandarim e cantonês; Português ainda precisa de suporte fonético compatível.", 12, 0xFF8193AA, false));
 
         section(root, "03  ·  PLAYBACK STUDIO");
         playbackTitle = text("Nenhuma faixa ativa", 16, Color.WHITE, true);
@@ -433,79 +433,21 @@ public final class AiLanguageActivity extends Activity {
 
         final String source = originalLyrics;
         final String target = selectedMode;
-        setStatus("Identificando idioma e preparando o modelo de tradução...");
+        setStatus("Preparando tradução local e preservando os timestamps LRC...");
         worker.execute(() -> {
-            Translator translator = null;
-            LanguageIdentifier identifier = null;
             try {
-                String sample = source.replaceAll("\\[[0-9]{1,3}:[0-9]{2}(?:[.:][0-9]{1,3})?\\]", " ")
-                    .replaceAll("\\s+", " ").trim();
-                if (sample.length() > 4000) sample = sample.substring(0, 4000);
-                if (sample.isEmpty()) throw new IllegalStateException("A letra não contém texto para traduzir.");
-
-                identifier = LanguageIdentification.getClient();
-                String detected = Tasks.await(identifier.identifyLanguage(sample));
-                if (detected == null || "und".equals(detected)) {
-                    throw new IllegalStateException("Não foi possível identificar o idioma da letra.");
-                }
-                String sourceCode = TranslateLanguage.fromLanguageTag(detected);
-                String targetCode = "pt".equals(target) ? TranslateLanguage.PORTUGUESE : TranslateLanguage.ENGLISH;
-                if (sourceCode == null || !TranslateLanguage.getAllLanguages().contains(sourceCode)) {
-                    throw new IllegalStateException("O idioma identificado (" + detected + ") não é compatível com o tradutor local.");
-                }
-                if (sourceCode.equals(targetCode)) {
-                    String same = source;
-                    runOnUiThread(() -> {
-                        sourceLanguage = detected;
-                        cacheTranslation(target, same);
-                        translatedView.setText(same);
-                        refreshSynchronizedLyrics();
-                        setStatus("A letra já está no idioma escolhido.");
-                    });
-                    return;
-                }
-
-                TranslatorOptions options = new TranslatorOptions.Builder()
-                    .setSourceLanguage(sourceCode).setTargetLanguage(targetCode).build();
-                translator = Translation.getClient(options);
-                Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().build()));
-                String result = translatePreservingLrc(source, translator);
-                cacheTranslation(target, result);
-                sourceLanguage = detected;
+                String result = LyricsTranslationEngine.translate(source, target);
                 runOnUiThread(() -> {
+                    if (destroyed) return;
+                    cacheTranslation(target, result);
                     if (target.equals(selectedMode)) translatedView.setText(result);
                     refreshSynchronizedLyrics();
-                    setStatus("Tradução concluída no aparelho · " + sourceCode + " → " + targetCode + ". Os timestamps LRC foram mantidos.");
+                    setStatus("Tradução de texto concluída no aparelho. Isso ainda não é uma versão cantada.");
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> setStatus("Não foi possível traduzir: " + safeMessage(error)));
-            } finally {
-                if (translator != null) translator.close();
-                if (identifier != null) identifier.close();
             }
         });
-    }
-
-    private String translatePreservingLrc(String lyrics, Translator translator) throws Exception {
-        String[] lines = lyrics.split("\\r?\\n", -1);
-        StringBuilder output = new StringBuilder();
-        for (String line : lines) {
-            Matcher matcher = LRC_TAG.matcher(line);
-            String prefix = "";
-            String body = line;
-            if (matcher.matches()) {
-                prefix = matcher.group(1);
-                body = matcher.group(2);
-            } else if (LRC_METADATA.matcher(line).matches()) {
-                if (output.length() > 0) output.append((char) 10);
-                output.append(line);
-                continue;
-            }
-            String translated = body.trim().isEmpty() ? body : Tasks.await(translator.translate(body));
-            if (output.length() > 0) output.append((char) 10);
-            output.append(prefix).append(translated);
-        }
-        return output.toString();
     }
 
     private void refreshPlaybackStudio() {
