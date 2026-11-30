@@ -277,10 +277,6 @@ async def create_voice_conversion(
     u=Depends(current_user),
 ):
     """Queue SoulX-Singer-SVC voice conversion; source lyrics and melody are preserved."""
-    if os.getenv("SOUNDVERSE_ENABLED", "false").lower() == "true":
-        # This endpoint is independent of Soundverse; this branch intentionally
-        # does not call or consume any Soundverse credits.
-        pass
     if os.getenv("SOULX_ENABLED", "false").lower() != "true":
         raise HTTPException(503, "SoulX está desativado até o worker e os modelos CUDA serem configurados.")
     if os.getenv("SOULX_DEVICE", "cuda").lower() != "cuda":
