@@ -75,7 +75,7 @@ public final class SoundverseActivity extends Activity {
             authStatus.setText("A sessão salva não pôde ser lida. Entre novamente.");
         }
         taskId = getPreferences(MODE_PRIVATE).getString("active_task_id", "");
-        if (!taskId.isEmpty() && !token.isEmpty()) {
+        if (!taskId.isEmpty() && !token.isEmpty() && SoundifyApiClient.isConfigured()) {
             polling = true;
             jobStatus.setText("Retomando acompanhamento da geração anterior...");
             handler.post(pollJob);
@@ -113,6 +113,8 @@ public final class SoundverseActivity extends Activity {
         Button logout = button("SAIR DA CONTA NESTE APARELHO");
         logout.setOnClickListener(v -> {
             token = "";
+            polling = false;
+            handler.removeCallbacks(pollJob);
             SoundifySessionStore.clear(this);
             authStatus.setText("Sessão encerrada neste aparelho.");
             updateControls();
@@ -307,9 +309,13 @@ public final class SoundverseActivity extends Activity {
                         taskId = "";
                         jobStatus.setText("Áudio gerado recebido e pronto para reprodução.");
                         playButton.setEnabled(true);
+                        updateControls();
                     });
                 } catch (Exception error) {
-                    runOnUiThread(() -> jobStatus.setText("A geração terminou, mas o download falhou: " + safe(error)));
+                    runOnUiThread(() -> {
+                        jobStatus.setText("A geração terminou, mas o download falhou: " + safe(error));
+                        updateControls();
+                    });
                 }
             });
         } else if (state.equals("failed") || state.equals("error") || state.equals("cancelled") || state.equals("canceled")) {
