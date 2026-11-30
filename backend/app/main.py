@@ -246,13 +246,13 @@ async def stream_job(task_id:str,u=Depends(current_user)):
 
 
 async def _persist_audio_upload(upload: UploadFile, destination: Path) -> int:
-    filename = Path(upload.filename or "").name
-    extension = Path(filename).suffix.lower()
-    mime = (upload.content_type or "application/octet-stream").lower()
-    if extension not in EXT or mime not in MIME:
-        raise HTTPException(415, "Formato de áudio não suportado.")
-    total = 0
     try:
+        filename = Path(upload.filename or "").name
+        extension = Path(filename).suffix.lower()
+        mime = (upload.content_type or "application/octet-stream").lower()
+        if extension not in EXT or mime not in MIME:
+            raise HTTPException(415, "Formato de áudio não suportado.")
+        total = 0
         with destination.open("xb") as output:
             while True:
                 chunk = await upload.read(1024 * 1024)
@@ -270,8 +270,6 @@ async def _persist_audio_upload(upload: UploadFile, destination: Path) -> int:
         raise
     finally:
         await upload.close()
-
-
 @app.post("/v1/voice-conversions", status_code=202)
 async def create_voice_conversion(
     reference_audio: UploadFile = File(...),
@@ -299,13 +297,17 @@ async def create_voice_conversion(
     try:
         await _persist_audio_upload(reference_audio, reference_path)
         await _persist_audio_upload(audio, source_path)
-        soulx_queue.enqueue(
-            task_id=task_id,
-            user_id=u["id"],
-            reference_path=str(reference_path),
-            source_path=str(source_path),
-            workspace_path=str(workspace_path),
-        )
+        try:
+            soulx_queue.enqueue(
+                task_id=task_id,
+                user_id=u["id"],
+                reference_path=str(reference_path),
+                source_path=str(source_path),
+                workspace_path=str(workspace_path),
+                max_active=max(1, int(os.getenv("MAX_ACTIVE_JOBS_PER_USER", "1"))),
+            )
+        except soulx_queue.ActiveJobLimitExceeded as error:
+            raise HTTPException(429, "Você já possui um processamento SoulX em andamento.") from error
     except Exception:
         import shutil
         shutil.rmtree(job_dir, ignore_errors=True)
