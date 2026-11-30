@@ -87,6 +87,11 @@ def provider():
     if os.getenv("SOUNDVERSE_ENABLED","false").lower()!="true" or not key:
         raise HTTPException(503,"Integração Soundverse desativada até configuração autorizada.")
     return os.getenv("SOUNDVERSE_BASE_URL","https://api.soundverse.ai").rstrip("/"),key
+def enforce_provider_allowlist(user):
+    allowed = {item.strip().lower() for item in os.getenv("SOUNDVERSE_ALLOWED_EMAILS", "").split(",") if item.strip()}
+    if not allowed or user["email"].lower() not in allowed:
+        raise HTTPException(403, "Conta ainda não autorizada para consumir créditos do provedor.")
+
 def find_id(obj,keys):
     if isinstance(obj,dict):
         for k in keys:
@@ -134,7 +139,7 @@ def me(u=Depends(current_user)): return {"id":u["id"],"email":u["email"]}
 
 @app.post("/v1/translations",status_code=202)
 async def create_translation(audio:UploadFile=File(...),target_language:str=Form(...),syllable_matched:bool=Form(True),song_style:str=Form(""),u=Depends(current_user)):
-    base,key=provider(); rate("generation:"+u["id"],max(1,int(os.getenv("MAX_GENERATIONS_PER_HOUR","3"))),3600)
+    enforce_provider_allowlist(u);base,key=provider(); rate("generation:"+u["id"],max(1,int(os.getenv("MAX_GENERATIONS_PER_HOUR","3"))),3600)
     lang={"pt":"Portuguese","en":"English","es":"Spanish"}.get(target_language.strip().lower())
     if not lang: raise HTTPException(422,"Idioma não suportado.")
     filename=Path(audio.filename or "audio").name; mime=(audio.content_type or "application/octet-stream").lower()
@@ -174,7 +179,7 @@ async def create_translation(audio:UploadFile=File(...),target_language:str=Form
 
 @app.get("/v1/jobs/{task_id}")
 async def get_job(task_id:str,u=Depends(current_user)):
-    owned(task_id,u["id"]);base,key=provider()
+    owned(task_id,u["id"]);enforce_provider_allowlist(u);base,key=provider()
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             r=await client.get(base+"/v1/generations/"+task_id,headers={"Authorization":"Bearer "+key});r.raise_for_status();data=r.json()
