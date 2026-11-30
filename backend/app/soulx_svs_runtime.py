@@ -127,8 +127,9 @@ def build_translated_metadata(
             cursor += duration
 
         target_count = len(syllables)
-        target_durations = [total_duration / target_count] * target_count
-        target_durations[-1] += total_duration - sum(target_durations)
+        raw_durations = [total_duration / target_count] * target_count
+        target_durations = [round(value, 6) for value in raw_durations]
+        target_durations[-1] = round(total_duration - sum(target_durations[:-1]), 6)
         target_pitches: list[int] = []
         for index in range(target_count):
             centre = sum(target_durations[:index]) + target_durations[index] / 2.0
