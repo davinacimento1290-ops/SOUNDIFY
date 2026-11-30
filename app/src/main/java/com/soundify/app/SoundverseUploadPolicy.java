@@ -14,7 +14,17 @@ public final class SoundverseUploadPolicy {
         // Utility class.
     }
 
-    public static boolean supportedExtension(String extension) {\n        if (extension == null) return false;\n        switch (extension.toLowerCase(java.util.Locale.ROOT)) {\n            case ".mp3": case ".m4a": case ".mp4": case ".wav": case ".aac":\n            case ".flac": case ".ogg": case ".opus": case ".webm": case ".3gp":\n                return true;\n            default: return false;\n        }\n    }\n\n    public static boolean isAllowed(long fileSizeBytes) {
+    public static boolean supportedExtension(String extension) {
+        if (extension == null) return false;
+        switch (extension.toLowerCase(java.util.Locale.ROOT)) {
+            case ".mp3": case ".m4a": case ".mp4": case ".wav": case ".aac":
+            case ".flac": case ".ogg": case ".opus": case ".webm": case ".3gp":
+                return true;
+            default: return false;
+        }
+    }
+
+    public static boolean isAllowed(long fileSizeBytes) {
         return fileSizeBytes > 0L && fileSizeBytes <= MAX_FILE_BYTES;
     }
 
