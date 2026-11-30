@@ -127,3 +127,27 @@ PYTHONPATH=. pytest -q
 ```
 
 This implementation now includes the Android two-audio SVC workflow (clean reference vocal + source song), authenticated upload, status polling, protected WAV download, and in-app playback. The Android app has not yet been verified on a physical device. No GPU worker has been deployed, and no real model inference has been run in this repository's environment.
+
+
+## SoulX-Singer-SVS translated-singing runtime (separate from SVC)
+
+A separate SVS runtime adapter now exists at `app/soulx_svs_runtime.py`.
+It uses the official Singing Voice Synthesis entry point (`cli.inference`),
+not the SVC entry point (`cli.inference_svc`).
+
+Current runtime stages:
+1. Preprocess a clean, authorized target-language voice prompt.
+2. Separate the source song into vocal and accompaniment and extract note metadata.
+3. Accept one reviewed translated lyric segment for each extracted source segment.
+4. Convert English words into SoulX English phoneme tokens and create a draft syllable-to-note alignment while retaining each segment's overall timing and source pitch contour.
+5. Run official score-conditioned SVS and mix the generated vocal with the original accompaniment.
+
+**Hard limitations:** the official phoneme/G2P inventory contains English, Mandarin and Cantonese, but no Portuguese G2P. Therefore this SVS adapter currently rejects `pt` rather than generating invalid Portuguese phonemes. English is the only enabled target in this adapter. Automatic syllable-to-note alignment is a draft and needs human review; it is not a claim of perfect prosody.
+
+The runtime is currently a tested-by-CI Python module, not yet exposed through an authenticated API queue or Android generation flow. It has not run a real model inference because the model checkpoints and CUDA worker are not installed in this repository environment. Do not enable it in production or describe it as end-to-end translation until the review workflow, queue/worker, GPU execution and real audio quality tests are complete.
+
+Official upstream references:
+- https://github.com/Soul-AILab/SoulX-Singer
+- https://github.com/Soul-AILab/SoulX-Singer/blob/main/preprocess/README.md
+- https://github.com/Soul-AILab/SoulX-Singer/blob/main/cli/inference.py
+
