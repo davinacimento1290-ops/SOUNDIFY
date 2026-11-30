@@ -2,9 +2,15 @@ plugins {
     id 'com.android.application'
 }
 
+def soundifyApiBaseUrl = project.findProperty('SOUNDIFY_API_BASE_URL') ?: ''
+
 android {
     namespace 'com.soundify.app'
     compileSdk 35
+
+    buildFeatures {
+        buildConfig true
+    }
 
     defaultConfig {
         applicationId 'com.soundify.app'
@@ -12,6 +18,7 @@ android {
         targetSdk 35
         versionCode 1
         versionName '1.0.0'
+        buildConfigField 'String', 'SOUNDIFY_API_BASE_URL', '"' + soundifyApiBaseUrl + '"'
     }
 
     buildTypes {
