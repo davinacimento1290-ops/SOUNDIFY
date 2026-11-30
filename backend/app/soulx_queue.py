@@ -46,8 +46,13 @@ class ActiveJobLimitExceeded(RuntimeError):
     """Raised when an account already has its allowed number of active jobs."""
 
 
+class GenerationRateLimitExceeded(RuntimeError):
+    """Raised when an account exceeds its hourly generation allowance."""
+
+
 def enqueue(*, task_id: str, user_id: str, reference_path: str,
-            source_path: str, workspace_path: str, max_active: int = 1) -> None:
+            source_path: str, workspace_path: str, max_active: int = 1,
+            max_per_hour: int = 3) -> None:
     now = int(time.time())
     connection = _connect()
     try:
@@ -59,6 +64,13 @@ def enqueue(*, task_id: str, user_id: str, reference_path: str,
         if int(active) >= max(1, int(max_active)):
             connection.rollback()
             raise ActiveJobLimitExceeded("Account active-job limit reached.")
+        recent = connection.execute(
+            "SELECT COUNT(*) AS total FROM soulx_jobs WHERE user_id=? AND created_at>=?",
+            (user_id, now - 3600),
+        ).fetchone()["total"]
+        if int(recent) >= max(1, int(max_per_hour)):
+            connection.rollback()
+            raise GenerationRateLimitExceeded("Account hourly generation limit reached.")
         connection.execute(
             """INSERT INTO soulx_jobs
                (task_id,user_id,status,reference_path,source_path,workspace_path,created_at,updated_at)
