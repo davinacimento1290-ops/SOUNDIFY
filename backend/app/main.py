@@ -2,8 +2,8 @@ import base64, hashlib, hmac, json, os, re, secrets, sqlite3, tempfile, time
 from pathlib import Path
 import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import StreamingResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer\n\nfrom app import soulx_queue
 
 app = FastAPI(title="SOUNDIFY API", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
 auth = HTTPBearer(auto_error=False)
@@ -241,3 +241,121 @@ async def stream_job(task_id:str,u=Depends(current_user)):
                 async for chunk in r.aiter_text():
                     if chunk:yield chunk
     return StreamingResponse(events(),media_type="text/event-stream",headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no"})
+
+
+async def _persist_audio_upload(upload: UploadFile, destination: Path) -> int:
+    filename = Path(upload.filename or "").name
+    extension = Path(filename).suffix.lower()
+    mime = (upload.content_type or "application/octet-stream").lower()
+    if extension not in EXT or mime not in MIME:
+        raise HTTPException(415, "Formato de áudio não suportado.")
+    total = 0
+    try:
+        with destination.open("xb") as output:
+            while True:
+                chunk = await upload.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_BYTES:
+                    raise HTTPException(413, "Arquivo acima do limite de 60 MiB.")
+                output.write(chunk)
+        if total == 0:
+            raise HTTPException(422, "Arquivo de áudio vazio.")
+        return total
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        await upload.close()
+
+
+@app.post("/v1/voice-conversions", status_code=202)
+async def create_voice_conversion(
+    reference_audio: UploadFile = File(...),
+    audio: UploadFile = File(...),
+    u=Depends(current_user),
+):
+    """Queue SoulX-Singer-SVC voice conversion; source lyrics and melody are preserved."""
+    if os.getenv("SOUNDVERSE_ENABLED", "false").lower() == "true":
+        # This endpoint is independent of Soundverse; this branch intentionally
+        # does not call or consume any Soundverse credits.
+        pass
+    if os.getenv("SOULX_ENABLED", "false").lower() != "true":
+        raise HTTPException(503, "SoulX está desativado até o worker e os modelos CUDA serem configurados.")
+    if os.getenv("SOULX_DEVICE", "cuda").lower() != "cuda":
+        raise HTTPException(503, "O worker SoulX exige CUDA nesta configuração.")
+    if soulx_queue.count_active(u["id"]) >= max(1, int(os.getenv("MAX_ACTIVE_JOBS_PER_USER", "1"))):
+        raise HTTPException(429, "Você já possui um processamento SoulX em andamento.")
+
+    task_id = "sx_" + secrets.token_hex(16)
+    jobs_root = Path(os.getenv("SOULX_JOBS_DIR", "/data/soulx-jobs")).resolve()
+    job_dir = jobs_root / task_id
+    job_dir.mkdir(parents=True, mode=0o700, exist_ok=False)
+    reference_extension = Path(reference_audio.filename or "").suffix.lower()
+    source_extension = Path(audio.filename or "").suffix.lower()
+    reference_path = job_dir / ("reference" + reference_extension)
+    source_path = job_dir / ("source" + source_extension)
+    workspace_path = job_dir / "workspace"
+
+    try:
+        await _persist_audio_upload(reference_audio, reference_path)
+        await _persist_audio_upload(audio, source_path)
+        soulx_queue.enqueue(
+            task_id=task_id,
+            user_id=u["id"],
+            reference_path=str(reference_path),
+            source_path=str(source_path),
+            workspace_path=str(workspace_path),
+        )
+    except Exception:
+        import shutil
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise
+
+    return {
+        "task_id": task_id,
+        "status": "queued",
+        "engine": "soulx-singer-svc",
+        "mode": "voice_conversion",
+        "lyrics_preserved": True,
+        "translates_lyrics": False,
+    }
+
+
+@app.get("/v1/voice-conversions/{task_id}")
+def get_voice_conversion(task_id: str, u=Depends(current_user)):
+    job = soulx_queue.get_owned(task_id, u["id"])
+    if job is None:
+        raise HTTPException(404, "Processamento não encontrado.")
+    result = {
+        "task_id": job["task_id"],
+        "status": job["status"],
+        "created_at": job["created_at"],
+        "updated_at": job["updated_at"],
+        "lyrics_preserved": True,
+        "translates_lyrics": False,
+    }
+    if job["status"] == "completed":
+        result["audio_url"] = f"/v1/voice-conversions/{task_id}/audio"
+    elif job["status"] == "failed":
+        result["error"] = job["error_message"] or "O processamento SoulX falhou."
+    return result
+
+
+@app.get("/v1/voice-conversions/{task_id}/audio")
+def download_voice_conversion(task_id: str, u=Depends(current_user)):
+    job = soulx_queue.get_owned(task_id, u["id"])
+    if job is None:
+        raise HTTPException(404, "Processamento não encontrado.")
+    if job["status"] != "completed" or not job["result_path"]:
+        raise HTTPException(409, "O áudio ainda não está pronto.")
+    output = Path(job["result_path"]).resolve()
+    if not output.is_file():
+        raise HTTPException(410, "O arquivo final não está mais disponível.")
+    return FileResponse(
+        str(output),
+        media_type="audio/wav",
+        filename=f"soundify-{task_id}.wav",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
