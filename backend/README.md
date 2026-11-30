@@ -43,10 +43,11 @@ Required variables:
 - `DATABASE_PATH=/data/soundify.sqlite3`.
 
 Provider variables (leave disabled until an authorized adult reviews billing and configures the account):
-- `SOUNDVERSE_ENABLED=false`
+- `REGISTRATION_ENABLED=false` (open registration stays closed by default).\n- `SOUNDVERSE_ENABLED=false`
 - `SOUNDVERSE_API_KEY`: set privately in Railway Variables; never commit it or put it in the APK.
 - `SOUNDVERSE_ALLOWED_EMAILS`: comma-separated exact account emails allowed to spend provider credits. Empty means nobody is allowed.
-- `SOUNDVERSE_BASE_URL=https://api.soundverse.ai`
+- `SOUNDVERSE_BASE_URL=https://apiv2.soundverse.ai
+REGISTRATION_ENABLED=false`
 
 Safety controls:
 - Provider usage is disabled by default and also requires an explicit email allowlist.
