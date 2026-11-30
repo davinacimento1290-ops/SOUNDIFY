@@ -1,7 +1,7 @@
 package com.soundify.app;
 
 /**
- * Central policy for audio files submitted to Soundverse.
+ * Central policy for audio files submitted to SOUNDIFY.
  *
  * Soundverse documents a maximum upload size of 60 MiB per file.
  * Keep this check at the file-selection boundary and revalidate immediately
@@ -32,6 +32,6 @@ public final class SoundverseUploadPolicy {
         if (fileSizeBytes <= 0L) {
             return "Não foi possível identificar o tamanho do arquivo.";
         }
-        return "Arquivo acima do limite do Soundverse. O máximo permitido é 60 MiB (62.914.560 bytes).";
+        return "Arquivo acima do limite do SOUNDIFY. O máximo permitido é 60 MiB (62.914.560 bytes).";
     }
 }
