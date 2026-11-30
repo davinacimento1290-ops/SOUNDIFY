@@ -257,11 +257,13 @@ public final class SoundverseActivity extends Activity {
         generateButton.setEnabled(false);
         jobStatus.setText("Enviando arquivo ao backend seguro. Nenhuma chave do provedor sai do servidor.");
         File upload = selectedAudio;
+        String uploadName = selectedAudioName;
+        String language = targetLanguage;
+        String accessToken = token;
         worker.execute(() -> {
             try {
-                String uploadName = selectedAudioName;
                 JSONObject result = SoundifyApiClient.createTranslation(upload,
-                        uploadName, targetLanguage, style, token);
+                        uploadName, language, style, accessToken);
                 String id = result.optString("task_id", "");
                 if (id.isEmpty()) throw new IllegalStateException("O servidor não retornou o identificador da tarefa.");
                 runOnUiThread(() -> {
