@@ -65,7 +65,7 @@ def run_voice_conversion(
     if not (root / "cli" / "inference_svc.py").is_file():
         raise SoulXRuntimeError("Código oficial SoulX-Singer não instalado em SOULX_ROOT.")
     _required_file(root / "pretrained_models/SoulX-Singer/model-svc.pt", "Modelo SoulX-Singer-SVC")
-    _required_file(root / "pretrained_models/SoulX-Singer/soulxsinger/config/soulxsinger.yaml", "Configuração SoulX")
+    _required_file(root / "soulxsinger/config/soulxsinger.yaml", "Configuração SoulX")
     _required_file(root / "pretrained_models/SoulX-Singer-Preprocess/rmvpe/rmvpe.pt", "Modelo RMVPE")
 
     workspace = Path(workspace).resolve()
