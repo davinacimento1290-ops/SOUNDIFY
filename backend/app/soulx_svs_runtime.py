@@ -113,36 +113,80 @@ def build_translated_metadata(
         durations = _number_list(source, "duration", float)
         pitches = _number_list(source, "note_pitch", int)
         note_types = _number_list(source, "note_type", int)
-        if not durations or len(durations) != len(pitches) or len(pitches) != len(note_types):
+        source_tokens = str(source.get("text", "")).split()
+        if (not durations or len(durations) != len(pitches)
+                or len(pitches) != len(note_types) or len(note_types) != len(source_tokens)):
             raise SoulXSVSError(
-                f"Segmento {segment_index + 1}: duração, nota e tipo precisam ter o mesmo número de eventos."
+                f"Segmento {segment_index + 1}: texto, duração, nota e tipo precisam ter o mesmo número de eventos."
             )
         if any(value <= 0 for value in durations):
             raise SoulXSVSError(f"Segmento {segment_index + 1}: duração musical inválida.")
-        total_duration = sum(durations)
-        source_centres: list[tuple[float, int]] = []
-        cursor = 0.0
-        for duration, pitch in zip(durations, pitches):
-            source_centres.append((cursor + duration / 2.0, pitch))
-            cursor += duration
 
-        target_count = len(syllables)
-        raw_durations = [total_duration / target_count] * target_count
-        target_durations = [round(value, 6) for value in raw_durations]
-        target_durations[-1] = round(total_duration - sum(target_durations[:-1]), 6)
-        target_pitches: list[int] = []
-        for index in range(target_count):
-            centre = sum(target_durations[:index]) + target_durations[index] / 2.0
-            nearest = min(source_centres, key=lambda item: abs(item[0] - centre))
-            target_pitches.append(nearest[1])
+        total_duration = sum(durations)
+        voiced_duration = sum(
+            duration for duration, token in zip(durations, source_tokens)
+            if token not in {"<SP>", "<AP>"}
+        )
+        if voiced_duration <= 0:
+            raise SoulXSVSError(f"Segmento {segment_index + 1}: não há eventos vocais para alinhar.")
+
+        # Split the voiced timeline into target syllables and intersect those
+        # intervals with original notes. This retains rests, note boundaries,
+        # pitch contour and total segment duration.
+        boundaries = [
+            voiced_duration * index / len(syllables)
+            for index in range(len(syllables) + 1)
+        ]
+        output_text: list[str] = []
+        output_phonemes: list[str] = []
+        output_durations: list[float] = []
+        output_pitches: list[int] = []
+        output_types: list[int] = []
+        voiced_cursor = 0.0
+
+        for duration, pitch, note_type, token in zip(
+            durations, pitches, note_types, source_tokens
+        ):
+            if token in {"<SP>", "<AP>"}:
+                output_text.append("<SP>")
+                output_phonemes.append("<SP>")
+                output_durations.append(duration)
+                output_pitches.append(0)
+                output_types.append(1)
+                continue
+
+            event_end = voiced_cursor + duration
+            cursor = voiced_cursor
+            while cursor < event_end - 1e-9:
+                syllable_index = len(syllables) - 1
+                for index in range(len(syllables)):
+                    if boundaries[index] <= cursor + 1e-9 and boundaries[index + 1] > cursor + 1e-9:
+                        syllable_index = index
+                        break
+                piece_end = min(event_end, boundaries[syllable_index + 1])
+                if piece_end <= cursor + 1e-9:
+                    piece_end = event_end
+                label, phoneme = syllables[syllable_index]
+                output_text.append(label)
+                output_phonemes.append(phoneme)
+                output_durations.append(piece_end - cursor)
+                output_pitches.append(pitch)
+                output_types.append(note_type)
+                cursor = piece_end
+            voiced_cursor = event_end
+
+        if not output_durations:
+            raise SoulXSVSError(f"Segmento {segment_index + 1}: alinhamento vazio.")
+        rounded_durations = [round(value, 6) for value in output_durations]
+        rounded_durations[-1] = round(total_duration - sum(rounded_durations[:-1]), 6)
 
         translated = dict(source)
         translated["language"] = "English"
-        translated["text"] = " ".join(label for label, _ in syllables)
-        translated["phoneme"] = " ".join(phone for _, phone in syllables)
-        translated["duration"] = " ".join(f"{value:.4f}" for value in target_durations)
-        translated["note_pitch"] = " ".join(str(value) for value in target_pitches)
-        translated["note_type"] = " ".join("2" for _ in syllables)
+        translated["text"] = " ".join(output_text)
+        translated["phoneme"] = " ".join(output_phonemes)
+        translated["duration"] = " ".join(f"{value:.6f}" for value in rounded_durations)
+        translated["note_pitch"] = " ".join(str(value) for value in output_pitches)
+        translated["note_type"] = " ".join(str(value) for value in output_types)
         # Score-conditioned SVS uses note_pitch. F0 is retained only as metadata
         # provenance and is not used by inference when --control score is set.
         output.append(translated)
