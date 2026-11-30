@@ -122,7 +122,7 @@ final class SoundifyApiClient {
             OutputStream raw = new BufferedOutputStream(connection.getOutputStream());
             writeAudioPart(raw, boundary, "reference_audio", referenceAudio, referenceFilename);
             writeAudioPart(raw, boundary, "audio", sourceAudio, sourceFilename);
-            writeAscii(raw, "--" + boundary + "--\\r\\n");
+            writeAscii(raw, "--" + boundary + "--\r\n");
             raw.flush();
             raw.close();
             return readJsonResponse(connection);
@@ -133,10 +133,10 @@ final class SoundifyApiClient {
 
     private static void writeAudioPart(OutputStream output, String boundary, String field,
                                        File audio, String filename) throws IOException {
-        writeAscii(output, "--" + boundary + "\\r\\n");
-        writeAscii(output, "Content-Disposition: form-data; name=\\"" + field
-                + "\\"; filename=\\"" + safeFilename(filename) + "\\"\\r\\n");
-        writeAscii(output, "Content-Type: " + mimeFor(filename) + "\\r\\n\\r\\n");
+        writeAscii(output, "--" + boundary + "\r\n");
+        writeAscii(output, "Content-Disposition: form-data; name=\"" + field
+                + "\"; filename=\"" + safeFilename(filename) + "\"\r\n");
+        writeAscii(output, "Content-Type: " + mimeFor(filename) + "\r\n\r\n");
         try (InputStream input = new BufferedInputStream(new java.io.FileInputStream(audio))) {
             byte[] buffer = new byte[64 * 1024];
             int read;
@@ -149,7 +149,7 @@ final class SoundifyApiClient {
                 output.write(buffer, 0, read);
             }
         }
-        writeAscii(output, "\\r\\n");
+        writeAscii(output, "\r\n");
     }
 
     static JSONObject getVoiceConversion(String taskId, String token) throws Exception {
