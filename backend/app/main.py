@@ -194,7 +194,7 @@ async def get_job(task_id:str,u=Depends(current_user)):
 
 @app.get("/v1/jobs/{task_id}/stream")
 async def stream_job(task_id:str,u=Depends(current_user)):
-    owned(task_id,u["id"]);base,key=provider()
+    owned(task_id,u["id"]);enforce_provider_allowlist(u);base,key=provider()
     async def events():
         async with httpx.AsyncClient(timeout=httpx.Timeout(None,connect=15)) as client:
             async with client.stream("GET",base+"/v1/generations/"+task_id+"/stream",headers={"Authorization":"Bearer "+key,"Accept":"text/event-stream"}) as r:
