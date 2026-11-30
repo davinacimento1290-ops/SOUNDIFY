@@ -43,6 +43,44 @@ def _run(command: Sequence[str], *, cwd: Path, timeout: int) -> None:
         raise SoulXRuntimeError(f"Etapa SoulX falhou (código {result.returncode}): {detail}")
 
 
+def _mix_with_accompaniment(vocal_path: Path, accompaniment_path: Path, output_path: Path) -> Path:
+    """Mix the converted lead vocal back with the source song accompaniment."""
+    try:
+        import librosa
+        import numpy as np
+        import soundfile as sf
+    except ImportError as exc:
+        raise SoulXRuntimeError("Dependências de áudio do ambiente SoulX não estão instaladas.") from exc
+
+    vocal, sample_rate = sf.read(str(vocal_path), dtype="float32", always_2d=False)
+    accompaniment, accompaniment_rate = sf.read(
+        str(accompaniment_path), dtype="float32", always_2d=False
+    )
+    if vocal.ndim > 1:
+        vocal = np.mean(vocal, axis=1)
+    if accompaniment.ndim > 1:
+        accompaniment = np.mean(accompaniment, axis=1)
+    if accompaniment_rate != sample_rate:
+        accompaniment = librosa.resample(
+            accompaniment, orig_sr=accompaniment_rate, target_sr=sample_rate
+        )
+
+    # Keep the converted vocal duration authoritative; pad or trim the backing
+    # track rather than silently changing the timing of the generated vocal.
+    if len(accompaniment) < len(vocal):
+        accompaniment = np.pad(accompaniment, (0, len(vocal) - len(accompaniment)))
+    else:
+        accompaniment = accompaniment[:len(vocal)]
+
+    mixed = vocal + (0.78 * accompaniment)
+    peak = float(np.max(np.abs(mixed))) if mixed.size else 0.0
+    if peak > 0.98:
+        mixed = mixed * (0.98 / peak)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(output_path), mixed, sample_rate, subtype="PCM_16")
+    return output_path
+
+
 def run_voice_conversion(
     *,
     reference_audio: Path,
@@ -127,4 +165,9 @@ def run_voice_conversion(
         cwd=root,
         timeout=timeout_seconds,
     )
-    return _required_file(output_dir / "generated.wav", "Áudio final SoulX")
+    converted_vocal = _required_file(output_dir / "generated.wav", "Vocal convertido SoulX")
+    accompaniment = _required_file(source_dir / "acc.wav", "Acompanhamento instrumental")
+    mixed_output = _mix_with_accompaniment(
+        converted_vocal, accompaniment, output_dir / "generated_mix.wav"
+    )
+    return _required_file(mixed_output, "Áudio final mixado")
