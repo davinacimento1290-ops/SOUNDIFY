@@ -34,9 +34,13 @@ def process_one() -> bool:
         # removed after successful inference to reduce retention of user audio.
         for directory in (workspace / "prompt", workspace / "source"):
             shutil.rmtree(directory, ignore_errors=True)
+        Path(job["reference_path"]).unlink(missing_ok=True)
+        Path(job["source_path"]).unlink(missing_ok=True)
         soulx_queue.complete(task_id, str(result.resolve()))
     except Exception as error:
         shutil.rmtree(workspace, ignore_errors=True)
+        Path(job["reference_path"]).unlink(missing_ok=True)
+        Path(job["source_path"]).unlink(missing_ok=True)
         try:
             soulx_queue.fail(task_id, f"{type(error).__name__}: {error}")
         except Exception:
