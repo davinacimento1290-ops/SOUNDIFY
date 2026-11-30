@@ -9,6 +9,7 @@ from app.main import (
     hash_password,
     issue,
     provider,
+    find_output_file_id,
 )
 
 
@@ -49,3 +50,16 @@ def test_token_rejects_non_hs256_header(monkeypatch):
     with pytest.raises(HTTPException) as error:
         decode(bad_header + "." + payload + "." + signature)
     assert error.value.status_code == 401
+
+
+def test_output_file_lookup_does_not_return_uploaded_input_file():
+    response = {
+        "input": {"song_file_id": "uploaded-source-id"},
+        "output": {"assets": [{"file_id": "generated-audio-id"}]},
+    }
+    assert find_output_file_id(response) == "generated-audio-id"
+
+
+def test_output_file_lookup_returns_none_when_only_input_exists():
+    response = {"input": {"song_file_id": "uploaded-source-id"}}
+    assert find_output_file_id(response) is None
