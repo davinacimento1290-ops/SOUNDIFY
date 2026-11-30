@@ -166,7 +166,7 @@ def run_voice_conversion(
         timeout=timeout_seconds,
     )
     converted_vocal = _required_file(output_dir / "generated.wav", "Vocal convertido SoulX")
-    accompaniment = _required_file(source_dir / "acc.wav", "Acompanhamento instrumental")
+    accompaniment = _required_file(source_name / "acc.wav", "Acompanhamento instrumental")
     mixed_output = _mix_with_accompaniment(
         converted_vocal, accompaniment, output_dir / "generated_mix.wav"
     )
