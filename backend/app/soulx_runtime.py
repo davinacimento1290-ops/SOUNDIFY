@@ -57,11 +57,11 @@ def run_voice_conversion(
     Expected runtime layout is the official SoulX-Singer repository with both
     pretrained model repositories downloaded under pretrained_models/.
     """
+    if device != "cuda":
+        raise SoulXRuntimeError("O runtime de produção exige CUDA; CPU não está habilitada.")
     root = Path(os.environ.get("SOULX_ROOT", "/opt/SoulX-Singer")).resolve()
     reference_audio = _required_file(Path(reference_audio).resolve(), "Áudio de referência")
     source_audio = _required_file(Path(source_audio).resolve(), "Áudio de origem")
-    if device != "cuda":
-        raise SoulXRuntimeError("O runtime de produção exige CUDA; CPU não está habilitada.")
     if not (root / "cli" / "inference_svc.py").is_file():
         raise SoulXRuntimeError("Código oficial SoulX-Singer não instalado em SOULX_ROOT.")
     _required_file(root / "pretrained_models/SoulX-Singer/model-svc.pt", "Modelo SoulX-Singer-SVC")
