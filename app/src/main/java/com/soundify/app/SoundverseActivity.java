@@ -36,7 +36,7 @@ public final class SoundverseActivity extends Activity {
     private Button playButton;
     private String token = "";
     private String taskId = "";
-    private File selectedAudio;
+    private File selectedAudio;\n    private String selectedAudioName = "audio.mp3";
     private File generatedAudio;
     private MediaPlayer player;
     private boolean destroyed;
