@@ -86,7 +86,7 @@ def provider():
     key=os.getenv("SOUNDVERSE_API_KEY","").strip()
     if os.getenv("SOUNDVERSE_ENABLED","false").lower()!="true" or not key:
         raise HTTPException(503,"Integração Soundverse desativada até configuração autorizada.")
-    return os.getenv("SOUNDVERSE_BASE_URL","https://api.soundverse.ai").rstrip("/"),key
+    return os.getenv("SOUNDVERSE_BASE_URL","https://apiv2.soundverse.ai").rstrip("/"),key
 def enforce_provider_allowlist(user):
     allowed = {item.strip().lower() for item in os.getenv("SOUNDVERSE_ALLOWED_EMAILS", "").split(",") if item.strip()}
     if not allowed or user["email"].lower() not in allowed:
@@ -138,10 +138,12 @@ def login(data:dict):
 def me(u=Depends(current_user)): return {"id":u["id"],"email":u["email"]}
 
 @app.post("/v1/translations",status_code=202)
-async def create_translation(audio:UploadFile=File(...),target_language:str=Form(...),syllable_matched:bool=Form(True),song_style:str=Form(""),u=Depends(current_user)):
+async def create_translation(audio:UploadFile=File(...),target_language:str=Form(...),syllable_matched:bool=Form(True),song_style:str=Form(...),u=Depends(current_user)):
     enforce_provider_allowlist(u);base,key=provider(); rate("generation:"+u["id"],max(1,int(os.getenv("MAX_GENERATIONS_PER_HOUR","3"))),3600)
     lang={"pt":"Portuguese","en":"English","es":"Spanish"}.get(target_language.strip().lower())
     if not lang: raise HTTPException(422,"Idioma não suportado.")
+    style=song_style.strip()
+    if not style: raise HTTPException(422,"Informe o estilo musical e a descrição vocal.")
     filename=Path(audio.filename or "audio").name; mime=(audio.content_type or "application/octet-stream").lower()
     if Path(filename).suffix.lower() not in EXT or mime not in MIME: raise HTTPException(415,"Formato de áudio não suportado.")
     c=db()
@@ -162,7 +164,7 @@ async def create_translation(audio:UploadFile=File(...),target_language:str=Form
             up=await client.post(base+"/v1/files",headers=headers,files={"file":(filename,tmp,mime)}); up.raise_for_status()
             fid=find_id(up.json(),("file_id","id"))
             if not fid: raise HTTPException(502,"Soundverse não retornou o ID do arquivo.")
-            gen=await client.post(base+"/v1/song-translations",headers=headers,json={"song_file_id":fid,"target_language":lang,"syllable_matched":syllable_matched,"song_style":song_style.strip()[:100] or None,"license":"royalty_free"})
+            gen=await client.post(base+"/v1/song-translations",headers={**headers,"Idempotency-Key":secrets.token_urlsafe(24)},json={"song_file_id":fid,"target_language":lang,"syllable_matched":syllable_matched,"song_style":style[:100],"license":"royalty_free"})
             gen.raise_for_status(); task=find_id(gen.json(),("task_id","generation_id","id"))
             if not task: raise HTTPException(502,"Soundverse não retornou o ID da tarefa.")
         now=int(time.time()); c=db()
