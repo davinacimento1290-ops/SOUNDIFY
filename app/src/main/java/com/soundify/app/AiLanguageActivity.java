@@ -180,6 +180,10 @@ public final class AiLanguageActivity extends Activity {
 
         section(root, "02  ·  AI SINGING");
         root.addView(text("Objetivo: gerar uma versão cantada em Português ou English a partir de uma gravação autorizada, mantendo uma opção para ouvir o áudio original.", 13, 0xFFB8C7DA, false), params(0, 0, 0, 8));
+        Button soundverse = button("ABRIR INTEGRAÇÃO SOUNDVERSE");
+        soundverse.setOnClickListener(v -> startActivity(new Intent(AiLanguageActivity.this, SoundverseActivity.class)));
+        root.addView(soundverse, params(0, 0, 0, 8));
+
         EditText huggingFaceToken = new EditText(this);
         huggingFaceToken.setSingleLine(true);
         huggingFaceToken.setHint("Cole o token aqui");
