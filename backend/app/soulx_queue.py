@@ -42,21 +42,36 @@ def _connect() -> sqlite3.Connection:
     return connection
 
 
+class ActiveJobLimitExceeded(RuntimeError):
+    """Raised when an account already has its allowed number of active jobs."""
+
+
 def enqueue(*, task_id: str, user_id: str, reference_path: str,
-            source_path: str, workspace_path: str) -> None:
+            source_path: str, workspace_path: str, max_active: int = 1) -> None:
     now = int(time.time())
     connection = _connect()
     try:
+        connection.execute("BEGIN IMMEDIATE")
+        active = connection.execute(
+            "SELECT COUNT(*) AS total FROM soulx_jobs WHERE user_id=? AND status IN ('queued','processing')",
+            (user_id,),
+        ).fetchone()["total"]
+        if int(active) >= max(1, int(max_active)):
+            connection.rollback()
+            raise ActiveJobLimitExceeded("Account active-job limit reached.")
         connection.execute(
             """INSERT INTO soulx_jobs
                (task_id,user_id,status,reference_path,source_path,workspace_path,created_at,updated_at)
                VALUES (?,?, 'queued', ?,?,?,?,?)""",
             (task_id, user_id, reference_path, source_path, workspace_path, now, now),
         )
+        connection.commit()
+    except Exception:
+        if connection.in_transaction:
+            connection.rollback()
+        raise
     finally:
         connection.close()
-
-
 def get_owned(task_id: str, user_id: str) -> dict[str, Any] | None:
     connection = _connect()
     try:
