@@ -74,3 +74,31 @@ def test_soulx_queue_records_failure_and_releases_active_slot(tmp_path, monkeypa
     assert job["status"] == "failed"
     assert job["error_message"] == "CUDA unavailable"
     assert soulx_queue.count_active("user-1") == 0
+
+
+def test_soulx_queue_enforces_active_limit_inside_transaction(tmp_path, monkeypatch):
+    import pytest
+    from app.soulx_queue import ActiveJobLimitExceeded
+
+    database = tmp_path / "soundify.sqlite3"
+    _database(database)
+    monkeypatch.setenv("DATABASE_PATH", str(database))
+    soulx_queue.enqueue(
+        task_id="sx_first",
+        user_id="user-1",
+        reference_path="ref-1.wav",
+        source_path="src-1.wav",
+        workspace_path="job-1",
+        max_active=1,
+    )
+
+    with pytest.raises(ActiveJobLimitExceeded):
+        soulx_queue.enqueue(
+            task_id="sx_second",
+            user_id="user-1",
+            reference_path="ref-2.wav",
+            source_path="src-2.wav",
+            workspace_path="job-2",
+            max_active=1,
+        )
+    assert soulx_queue.count_active("user-1") == 1
