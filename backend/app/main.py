@@ -113,6 +113,32 @@ def find_id(obj,keys):
             x=find_id(v,keys)
             if x:return x
     return None
+
+def find_output_file_id(obj):
+    """Read only generated-output containers; never mistake the uploaded input file for output."""
+    if isinstance(obj, dict):
+        for key in ("output_file_id", "audio_file_id"):
+            value = obj.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        assets = obj.get("assets")
+        if isinstance(assets, list):
+            for asset in assets:
+                if isinstance(asset, dict):
+                    value = asset.get("file_id")
+                    if isinstance(value, str) and value.strip():
+                        return value.strip()
+        for key in ("output", "result", "data"):
+            if key in obj:
+                found = find_output_file_id(obj[key])
+                if found:
+                    return found
+    elif isinstance(obj, list):
+        for item in obj:
+            found = find_output_file_id(item)
+            if found:
+                return found
+    return None
 def owned(task,uid):
     c=db()
     try: row=c.execute("SELECT 1 FROM jobs WHERE task_id=? AND user_id=?",(task,uid)).fetchone()
@@ -195,7 +221,7 @@ async def get_job(task_id:str,u=Depends(current_user)):
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             r=await client.get(base+"/v1/generations/"+task_id,headers={"Authorization":"Bearer "+key});r.raise_for_status();data=r.json()
-            status=(find_id(data,("status","state")) or "processing").lower();fid=find_id(data,("output_file_id","audio_file_id","file_id"));url=None
+            status=(find_id(data,("status","state")) or "processing").lower();fid=find_output_file_id(data);url=None
             if fid and status in {"completed","complete","success","succeeded","done"}:
                 f=await client.get(base+"/v1/files/"+fid+"/url",headers={"Authorization":"Bearer "+key});f.raise_for_status();url=find_id(f.json(),("url","signed_url","download_url"))
         c=db()
