@@ -54,7 +54,10 @@ public final class SoundverseActivity extends Activity {
                     runOnUiThread(() -> handleJobState(state, url));
                 } catch (Exception error) {
                     runOnUiThread(() -> {
-                        if (!destroyed) jobStatus.setText("Não foi possível atualizar o processamento: " + safe(error));
+                        if (!destroyed) {
+                            jobStatus.setText("Não foi possível atualizar o processamento: " + safe(error) + " · nova tentativa em alguns segundos.");
+                            handler.postDelayed(pollJob, 8000L);
+                        }
                     });
                 }
             });
@@ -256,9 +259,9 @@ public final class SoundverseActivity extends Activity {
         File upload = selectedAudio;
         worker.execute(() -> {
             try {
+                String uploadName = selectedAudioName;
                 JSONObject result = SoundifyApiClient.createTranslation(upload,
-                        SoundifyApiClient.queryName(this, Uri.parse("content://not-used")),
-                        targetLanguage, style, token);
+                        uploadName, targetLanguage, style, token);
                 String id = result.optString("task_id", "");
                 if (id.isEmpty()) throw new IllegalStateException("O servidor não retornou o identificador da tarefa.");
                 runOnUiThread(() -> {
@@ -296,6 +299,8 @@ public final class SoundverseActivity extends Activity {
                     SoundifyApiClient.downloadOutput(audioUrl, output);
                     runOnUiThread(() -> {
                         generatedAudio = output;
+                        getPreferences(MODE_PRIVATE).edit().remove("active_task_id").apply();
+                        taskId = "";
                         jobStatus.setText("Áudio gerado recebido e pronto para reprodução.");
                         playButton.setEnabled(true);
                     });
