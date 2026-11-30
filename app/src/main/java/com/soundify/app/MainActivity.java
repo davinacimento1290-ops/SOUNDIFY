@@ -14,13 +14,22 @@ import android.widget.Toast;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_OVERLAY = 7101;
+    private static final int REQUEST_TERMS = 7102;
     private TextView permissionStatus;
     private Button activateButton;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        buildHome();
-        updatePermissionState();
+        int acceptedVersion = getSharedPreferences(TermsOfUseActivity.PREFS, MODE_PRIVATE)
+                .getInt(TermsOfUseActivity.KEY_ACCEPTED_VERSION, 0);
+        if (acceptedVersion >= TermsOfUseActivity.TERMS_VERSION) {
+            buildHome();
+            updatePermissionState();
+        } else {
+            Intent terms = new Intent(this, TermsOfUseActivity.class);
+            terms.putExtra(TermsOfUseActivity.EXTRA_REQUIRED, true);
+            startActivityForResult(terms, REQUEST_TERMS);
+        }
     }
 
     private void buildHome() {
@@ -56,6 +65,17 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams aiParams = new LinearLayout.LayoutParams(-1, dp(56));
         aiParams.topMargin = dp(10);
         root.addView(aiLanguage, aiParams);
+
+        Button termsButton = new Button(this);
+        termsButton.setText("TERMOS DE USO");
+        termsButton.setOnClickListener(v -> {
+            Intent terms = new Intent(this, TermsOfUseActivity.class);
+            terms.putExtra(TermsOfUseActivity.EXTRA_REQUIRED, false);
+            startActivity(terms);
+        });
+        LinearLayout.LayoutParams termsParams = new LinearLayout.LayoutParams(-1, dp(44));
+        termsParams.topMargin = dp(10);
+        root.addView(termsButton, termsParams);
 
         permissionStatus = new TextView(this);
         permissionStatus.setTextColor(0xFFCBD5E1);
@@ -101,6 +121,18 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_TERMS) {
+            int acceptedVersion = getSharedPreferences(TermsOfUseActivity.PREFS, MODE_PRIVATE)
+                    .getInt(TermsOfUseActivity.KEY_ACCEPTED_VERSION, 0);
+            if (resultCode == RESULT_OK
+                    && acceptedVersion >= TermsOfUseActivity.TERMS_VERSION) {
+                buildHome();
+                updatePermissionState();
+            } else {
+                finish();
+            }
+            return;
+        }
         if (requestCode == REQUEST_OVERLAY) {
             updatePermissionState();
             if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) activatePlayer();
