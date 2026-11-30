@@ -1,3 +1,4 @@
+import base64
 import pytest
 from fastapi import HTTPException
 
@@ -38,3 +39,13 @@ def test_provider_allowlist_fails_closed(monkeypatch):
     with pytest.raises(HTTPException) as error:
         enforce_provider_allowlist({"email": "user@example.com"})
     assert error.value.status_code == 403
+
+
+def test_token_rejects_non_hs256_header(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "test-secret-material-at-least-32-bytes-long")
+    token = issue("test-user-id")
+    _, payload, signature = token.split(".")
+    bad_header = base64.urlsafe_b64encode(b'{"alg":"none","typ":"JWT"}').rstrip(b"=").decode()
+    with pytest.raises(HTTPException) as error:
+        decode(bad_header + "." + payload + "." + signature)
+    assert error.value.status_code == 401
