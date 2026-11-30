@@ -2609,7 +2609,7 @@ public class FloatingPlayerService extends Service {
                 setMusicStatus("Falha ao proteger o token: " + error.getMessage());
             }
         });
-        TextView singingInfo = text("O token está protegido, mas ainda não existe um provedor/modelo validado de conversão vocal que preserve a melodia. Nenhum áudio será enviado automaticamente.", 11,
+        TextView singingInfo = text("Limite de upload do Soundverse: 60 MiB (62.914.560 bytes) por arquivo. O provedor ainda não está integrado/validado; nenhum áudio será enviado sem sua confirmação explícita.", 11,
             Color.rgb(170, 190, 215), false);
         LinearLayout.LayoutParams singingInfoParams = new LinearLayout.LayoutParams(-1, -2);
         singingInfoParams.topMargin = dp(5);
