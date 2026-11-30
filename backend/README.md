@@ -19,7 +19,7 @@ Health check: `GET /health`.
 
 ## API
 
-- `POST /auth/register` — JSON `{"email":"...","password":"..." }`; password minimum 10 characters.
+- `POST /auth/register` — requires `REGISTRATION_ENABLED=true`; JSON `{"email":"...","password":"..." }`; password minimum 10 characters.
 - `POST /auth/login` — returns a 12-hour bearer token.
 - `GET /auth/me` — current account.
 - `POST /v1/translations` — multipart fields: `audio`, `target_language` (`pt`, `en`, `es`), `syllable_matched`, `song_style` (obrigatório).
@@ -46,8 +46,7 @@ Provider variables (leave disabled until an authorized adult reviews billing and
 - `REGISTRATION_ENABLED=false` (open registration stays closed by default).\n- `SOUNDVERSE_ENABLED=false`
 - `SOUNDVERSE_API_KEY`: set privately in Railway Variables; never commit it or put it in the APK.
 - `SOUNDVERSE_ALLOWED_EMAILS`: comma-separated exact account emails allowed to spend provider credits. Empty means nobody is allowed.
-- `SOUNDVERSE_BASE_URL=https://apiv2.soundverse.ai
-REGISTRATION_ENABLED=false`
+- `SOUNDVERSE_BASE_URL=https://apiv2.soundverse.ai`
 
 Safety controls:
 - Provider usage is disabled by default and also requires an explicit email allowlist.
