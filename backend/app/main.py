@@ -54,11 +54,20 @@ def issue(uid):
 def decode(token):
     try:
         h,p,s = token.split(".")
+        header = json.loads(b64d(h))
+        if header.get("alg") != "HS256" or header.get("typ") != "JWT":
+            raise ValueError("Unsupported token header")
         expected = b64e(hmac.new(jwt_secret(),(h+"."+p).encode(),hashlib.sha256).digest())
-        if not hmac.compare_digest(s,expected): raise ValueError()
+        if not hmac.compare_digest(s,expected):
+            raise ValueError("Invalid signature")
         claims = json.loads(b64d(p))
-        if int(claims["exp"]) <= int(time.time()): raise ValueError()
-        return str(claims["sub"])
+        now = int(time.time())
+        issued = int(claims["iat"])
+        expires = int(claims["exp"])
+        subject = str(claims["sub"]).strip()
+        if not subject or issued > now + 60 or expires <= now or expires - issued > 43200:
+            raise ValueError("Invalid token claims")
+        return subject
     except HTTPException: raise
     except Exception as e: raise HTTPException(401,"Sessão inválida ou expirada.") from e
 def hash_password(pw,salt=None):
