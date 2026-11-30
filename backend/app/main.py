@@ -305,9 +305,12 @@ async def create_voice_conversion(
                 source_path=str(source_path),
                 workspace_path=str(workspace_path),
                 max_active=max(1, int(os.getenv("MAX_ACTIVE_JOBS_PER_USER", "1"))),
+                max_per_hour=max(1, int(os.getenv("MAX_GENERATIONS_PER_HOUR", "3"))),
             )
         except soulx_queue.ActiveJobLimitExceeded as error:
             raise HTTPException(429, "Você já possui um processamento SoulX em andamento.") from error
+        except soulx_queue.GenerationRateLimitExceeded as error:
+            raise HTTPException(429, "Limite horário de processamentos SoulX atingido.") from error
     except Exception:
         import shutil
         shutil.rmtree(job_dir, ignore_errors=True)
