@@ -1,0 +1,200 @@
+import base64, hashlib, hmac, json, os, re, secrets, sqlite3, tempfile, time
+from pathlib import Path
+import httpx
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+app = FastAPI(title="SOUNDIFY API", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
+auth = HTTPBearer(auto_error=False)
+MAX_BYTES = min(60 * 1024 * 1024, int(os.getenv("MAX_UPLOAD_BYTES", "62914560")))
+EXT = {".mp3", ".m4a", ".mp4", ".wav", ".aac", ".flac", ".ogg", ".opus", ".webm", ".3gp"}
+MIME = {"audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/wav", "audio/x-wav", "audio/flac", "audio/ogg", "audio/opus", "audio/webm", "audio/3gpp", "application/octet-stream"}
+RATE = {}
+
+def db():
+    p = Path(os.getenv("DATABASE_PATH", "/data/soundify.sqlite3"))
+    p.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(str(p), timeout=15)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON")
+    c.execute("PRAGMA journal_mode=WAL")
+    return c
+
+@app.on_event("startup")
+def startup():
+    c = db()
+    try:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL COLLATE NOCASE,password_hash TEXT NOT NULL,created_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS jobs(task_id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,status TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS jobs_user_idx ON jobs(user_id,created_at DESC);
+        """)
+        c.commit()
+    finally: c.close()
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    r = await call_next(request)
+    r.headers.update({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Cache-Control":"no-store","Referrer-Policy":"no-referrer"})
+    return r
+
+def b64e(x): return base64.urlsafe_b64encode(x).rstrip(b"=").decode()
+def b64d(x): return base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
+def jwt_secret():
+    s = os.getenv("JWT_SECRET", "")
+    if len(s) < 32: raise HTTPException(503, "Autenticação ainda não configurada pelo administrador.")
+    return s.encode()
+def issue(uid):
+    now = int(time.time())
+    h = b64e(b'{"alg":"HS256","typ":"JWT"}')
+    p = b64e(json.dumps({"sub":uid,"iat":now,"exp":now+43200},separators=(",",":")).encode())
+    msg = (h+"."+p).encode()
+    return h+"."+p+"."+b64e(hmac.new(jwt_secret(),msg,hashlib.sha256).digest())
+def decode(token):
+    try:
+        h,p,s = token.split(".")
+        expected = b64e(hmac.new(jwt_secret(),(h+"."+p).encode(),hashlib.sha256).digest())
+        if not hmac.compare_digest(s,expected): raise ValueError()
+        claims = json.loads(b64d(p))
+        if int(claims["exp"]) <= int(time.time()): raise ValueError()
+        return str(claims["sub"])
+    except HTTPException: raise
+    except Exception as e: raise HTTPException(401,"Sessão inválida ou expirada.") from e
+def hash_password(pw,salt=None):
+    salt = salt or secrets.token_bytes(16)
+    d = hashlib.scrypt(pw.encode(),salt=salt,n=16384,r=8,p=1,dklen=32)
+    return "scrypt$"+b64e(salt)+"$"+b64e(d)
+def check_password(pw,stored):
+    try:
+        scheme,salt,digest=stored.split("$",2)
+        actual=hash_password(pw,b64d(salt)).split("$",2)[2]
+        return scheme=="scrypt" and hmac.compare_digest(actual,digest)
+    except Exception: return False
+def rate(key,n,window):
+    now=time.time(); bucket=[t for t in RATE.get(key,[]) if now-t<window]
+    if len(bucket)>=n: raise HTTPException(429,"Limite temporário atingido.")
+    bucket.append(now); RATE[key]=bucket
+def current_user(c: HTTPAuthorizationCredentials = Depends(auth)):
+    if c is None or c.scheme.lower()!="bearer": raise HTTPException(401,"Autenticação obrigatória.")
+    uid=decode(c.credentials); con=db()
+    try: row=con.execute("SELECT id,email FROM users WHERE id=?",(uid,)).fetchone()
+    finally: con.close()
+    if row is None: raise HTTPException(401,"Conta não encontrada.")
+    return {"id":row["id"],"email":row["email"]}
+def provider():
+    key=os.getenv("SOUNDVERSE_API_KEY","").strip()
+    if os.getenv("SOUNDVERSE_ENABLED","false").lower()!="true" or not key:
+        raise HTTPException(503,"Integração Soundverse desativada até configuração autorizada.")
+    return os.getenv("SOUNDVERSE_BASE_URL","https://api.soundverse.ai").rstrip("/"),key
+def find_id(obj,keys):
+    if isinstance(obj,dict):
+        for k in keys:
+            if isinstance(obj.get(k),str) and obj[k].strip(): return obj[k].strip()
+        for v in obj.values():
+            x=find_id(v,keys)
+            if x:return x
+    if isinstance(obj,list):
+        for v in obj:
+            x=find_id(v,keys)
+            if x:return x
+    return None
+def owned(task,uid):
+    c=db()
+    try: row=c.execute("SELECT 1 FROM jobs WHERE task_id=? AND user_id=?",(task,uid)).fetchone()
+    finally:c.close()
+    if row is None: raise HTTPException(404,"Processamento não encontrado.")
+
+@app.get("/health")
+def health(): return {"status":"ok","service":"soundify-api"}
+
+@app.post("/auth/register",status_code=201)
+def register(data:dict):
+    email=str(data.get("email","")).strip().lower(); pw=str(data.get("password",""))
+    if not re.fullmatch(r"[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}",email): raise HTTPException(422,"E-mail inválido.")
+    if not 10<=len(pw)<=128: raise HTTPException(422,"A senha deve ter de 10 a 128 caracteres.")
+    rate("register:"+email,5,3600); uid=secrets.token_urlsafe(18); c=db()
+    try:
+        c.execute("INSERT INTO users VALUES (?,?,?,?)",(uid,email,hash_password(pw),int(time.time()))); c.commit()
+    except sqlite3.IntegrityError as e: raise HTTPException(409,"Este e-mail já possui uma conta.") from e
+    finally:c.close()
+    return {"access_token":issue(uid),"token_type":"bearer","expires_in":43200}
+
+@app.post("/auth/login")
+def login(data:dict):
+    email=str(data.get("email","")).strip().lower(); pw=str(data.get("password",""))
+    rate("login:"+email,10,900); c=db()
+    try: row=c.execute("SELECT id,password_hash FROM users WHERE email=?",(email,)).fetchone()
+    finally:c.close()
+    if row is None or not check_password(pw,row["password_hash"]): raise HTTPException(401,"E-mail ou senha incorretos.")
+    return {"access_token":issue(row["id"]),"token_type":"bearer","expires_in":43200}
+
+@app.get("/auth/me")
+def me(u=Depends(current_user)): return {"id":u["id"],"email":u["email"]}
+
+@app.post("/v1/translations",status_code=202)
+async def create_translation(audio:UploadFile=File(...),target_language:str=Form(...),syllable_matched:bool=Form(True),song_style:str=Form(""),u=Depends(current_user)):
+    base,key=provider(); rate("generation:"+u["id"],max(1,int(os.getenv("MAX_GENERATIONS_PER_HOUR","3"))),3600)
+    lang={"pt":"Portuguese","en":"English","es":"Spanish"}.get(target_language.strip().lower())
+    if not lang: raise HTTPException(422,"Idioma não suportado.")
+    filename=Path(audio.filename or "audio").name; mime=(audio.content_type or "application/octet-stream").lower()
+    if Path(filename).suffix.lower() not in EXT or mime not in MIME: raise HTTPException(415,"Formato de áudio não suportado.")
+    c=db()
+    try: active=c.execute("SELECT COUNT(*) n FROM jobs WHERE user_id=? AND status IN ('queued','processing','pending')",(u["id"],)).fetchone()["n"]
+    finally:c.close()
+    if active>=max(1,int(os.getenv("MAX_ACTIVE_JOBS_PER_USER","1"))): raise HTTPException(429,"Você já possui uma geração em andamento.")
+    tmp=tempfile.TemporaryFile(mode="w+b"); size=0
+    try:
+        while True:
+            chunk=await audio.read(1024*1024)
+            if not chunk: break
+            size+=len(chunk)
+            if size>MAX_BYTES: raise HTTPException(413,"Arquivo acima do limite de 60 MiB.")
+            tmp.write(chunk)
+        if not size: raise HTTPException(422,"Arquivo vazio.")
+        tmp.seek(0); headers={"Authorization":"Bearer "+key}
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120,connect=20)) as client:
+            up=await client.post(base+"/v1/files",headers=headers,files={"file":(filename,tmp,mime)}); up.raise_for_status()
+            fid=find_id(up.json(),("file_id","id"))
+            if not fid: raise HTTPException(502,"Soundverse não retornou o ID do arquivo.")
+            gen=await client.post(base+"/v1/song-translations",headers=headers,json={"song_file_id":fid,"target_language":lang,"syllable_matched":syllable_matched,"song_style":song_style.strip()[:100] or None,"license":"royalty_free"})
+            gen.raise_for_status(); task=find_id(gen.json(),("task_id","generation_id","id"))
+            if not task: raise HTTPException(502,"Soundverse não retornou o ID da tarefa.")
+        now=int(time.time()); c=db()
+        try:c.execute("INSERT INTO jobs VALUES (?,?,?,?,?)",(task,u["id"],"queued",now,now));c.commit()
+        finally:c.close()
+        return {"task_id":task,"status":"queued","target_language":lang}
+    except httpx.HTTPStatusError as e:
+        code=e.response.status_code
+        if code==402: raise HTTPException(402,"Provedor recusou a operação por cobrança ou saldo.") from e
+        if code==429: raise HTTPException(429,"Limite do provedor atingido.") from e
+        raise HTTPException(502,"Falha na comunicação com Soundverse.") from e
+    except httpx.HTTPError as e: raise HTTPException(502,"Soundverse indisponível no momento.") from e
+    finally:tmp.close();await audio.close()
+
+@app.get("/v1/jobs/{task_id}")
+async def get_job(task_id:str,u=Depends(current_user)):
+    owned(task_id,u["id"]);base,key=provider()
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            r=await client.get(base+"/v1/generations/"+task_id,headers={"Authorization":"Bearer "+key});r.raise_for_status();data=r.json()
+            status=(find_id(data,("status","state")) or "processing").lower();fid=find_id(data,("output_file_id","audio_file_id","file_id"));url=None
+            if fid and status in {"completed","complete","success","succeeded","done"}:
+                f=await client.get(base+"/v1/files/"+fid+"/url",headers={"Authorization":"Bearer "+key});f.raise_for_status();url=find_id(f.json(),("url","signed_url","download_url"))
+        c=db()
+        try:c.execute("UPDATE jobs SET status=?,updated_at=? WHERE task_id=? AND user_id=?",(status,int(time.time()),task_id,u["id"]));c.commit()
+        finally:c.close()
+        return {"task_id":task_id,"status":status,"audio_url":url}
+    except httpx.HTTPError as e: raise HTTPException(502,"Não foi possível consultar a tarefa no provedor.") from e
+
+@app.get("/v1/jobs/{task_id}/stream")
+async def stream_job(task_id:str,u=Depends(current_user)):
+    owned(task_id,u["id"]);base,key=provider()
+    async def events():
+        async with httpx.AsyncClient(timeout=httpx.Timeout(None,connect=15)) as client:
+            async with client.stream("GET",base+"/v1/generations/"+task_id+"/stream",headers={"Authorization":"Bearer "+key,"Accept":"text/event-stream"}) as r:
+                if r.status_code>=400:
+                    yield 'event: error\ndata: {"message":"Falha no acompanhamento."}\n\n';return
+                async for chunk in r.aiter_text():
+                    if chunk:yield chunk
+    return StreamingResponse(events(),media_type="text/event-stream",headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no"})
