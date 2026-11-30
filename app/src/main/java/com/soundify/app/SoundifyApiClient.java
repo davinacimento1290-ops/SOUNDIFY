@@ -146,9 +146,14 @@ final class SoundifyApiClient {
         }
         File staged = File.createTempFile("soundify-upload-", extension, context.getCacheDir());
         long total = 0;
-        try (InputStream input = new BufferedInputStream(context.getContentResolver().openInputStream(uri));
+        InputStream opened = context.getContentResolver().openInputStream(uri);
+        if (opened == null) {
+            //noinspection ResultOfMethodCallIgnored
+            staged.delete();
+            throw new IOException("Não foi possível abrir o arquivo selecionado.");
+        }
+        try (InputStream input = new BufferedInputStream(opened);
              OutputStream output = new BufferedOutputStream(new FileOutputStream(staged))) {
-            if (input == null) throw new IOException("Não foi possível abrir o arquivo selecionado.");
             byte[] buffer = new byte[64 * 1024];
             int read;
             while ((read = input.read(buffer)) != -1) {
