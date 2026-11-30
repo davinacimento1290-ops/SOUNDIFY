@@ -115,6 +115,7 @@ def health(): return {"status":"ok","service":"soundify-api"}
 
 @app.post("/auth/register",status_code=201)
 def register(data:dict):
+    if os.getenv("REGISTRATION_ENABLED","false").lower() != "true": raise HTTPException(503,"Cadastro ainda não foi liberado pelo administrador.")
     email=str(data.get("email","")).strip().lower(); pw=str(data.get("password",""))
     if not re.fullmatch(r"[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}",email): raise HTTPException(422,"E-mail inválido.")
     if not 10<=len(pw)<=128: raise HTTPException(422,"A senha deve ter de 10 a 128 caracteres.")
