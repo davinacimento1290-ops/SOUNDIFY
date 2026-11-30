@@ -226,6 +226,7 @@ public final class SoundverseActivity extends Activity {
                     if (destroyed) return;
                     if (selectedAudio != null && selectedAudio.exists()) selectedAudio.delete();
                     selectedAudio = ready;
+                    selectedAudioName = name;
                     audioStatus.setText(name + " · " + ready.length() + " bytes · pronto para envio.");
                     updateControls();
                 });
@@ -297,7 +298,8 @@ public final class SoundverseActivity extends Activity {
             jobStatus.setText("Geração concluída. Baixando o áudio para reprodução...");
             worker.execute(() -> {
                 try {
-                    File output = new File(getCacheDir(), "soundify-generated-" + taskId + ".mp3");
+                    String safeTaskId = taskId.replaceAll("[^A-Za-z0-9_-]", "_");
+                    File output = new File(getCacheDir(), "soundify-generated-" + safeTaskId + ".mp3");
                     SoundifyApiClient.downloadOutput(audioUrl, output);
                     runOnUiThread(() -> {
                         generatedAudio = output;
