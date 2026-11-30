@@ -22,7 +22,7 @@ Health check: `GET /health`.
 - `POST /auth/register` — JSON `{"email":"...","password":"..." }`; password minimum 10 characters.
 - `POST /auth/login` — returns a 12-hour bearer token.
 - `GET /auth/me` — current account.
-- `POST /v1/translations` — multipart fields: `audio`, `target_language` (`pt`, `en`, `es`), `syllable_matched`, `song_style`.
+- `POST /v1/translations` — multipart fields: `audio`, `target_language` (`pt`, `en`, `es`), `syllable_matched`, `song_style` (obrigatório).
 - `GET /v1/jobs/{task_id}` — job state and short-lived output URL after completion.
 - `GET /v1/jobs/{task_id}/stream` — provider SSE stream.
 
