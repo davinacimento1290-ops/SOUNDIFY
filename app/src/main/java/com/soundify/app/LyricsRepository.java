@@ -82,8 +82,31 @@ final class LyricsRepository {
                 best = candidate;
             }
         }
-        if (best == null || bestScore < (isBlank(artist) ? 9 : 7)) return null;
-        return parseRecord(best, title, artist, durationSeconds);
+        if (best != null && bestScore >= (isBlank(artist) ? 9 : 7)) {
+            LyricsResult matched = parseRecord(best, title, artist, durationSeconds);
+            if (matched != null) return matched;
+        }
+
+        // Broad title-only fallback: tags from local files are often incomplete or incorrect.
+        // Do not apply the local duration as a hard filter in this pass; use title identity
+        // and the provider's artist metadata, then parse the returned record safely.
+        HttpResult broad = request("/api/search?track_name=" + enc(title));
+        if (broad.statusCode == 404) return null;
+        if (broad.statusCode != 200) throw new java.io.IOException("LRCLIB HTTP " + broad.statusCode);
+        JSONArray broadRecords = new JSONArray(broad.body);
+        JSONObject broadBest = null;
+        int broadScore = Integer.MIN_VALUE;
+        for (int i = 0; i < broadRecords.length(); i++) {
+            JSONObject candidate = broadRecords.optJSONObject(i);
+            if (candidate == null) continue;
+            int candidateScore = score(candidate, title, "", "", 0L);
+            if (candidateScore > broadScore) {
+                broadScore = candidateScore;
+                broadBest = candidate;
+            }
+        }
+        if (broadBest == null || broadScore < 6) return null;
+        return parseRecord(broadBest, title, "", 0L);
     }
 
     private HttpResult request(String path) throws Exception {
