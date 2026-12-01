@@ -54,10 +54,19 @@ public final class MainActivity extends Activity {
         subtitle.setGravity(Gravity.CENTER);
         root.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(72)));
 
+        Button arcade = new Button(this);
+        arcade.setText("🎮  SOUNDIFY ARCADE");
+        arcade.setOnClickListener(v -> startActivity(new Intent(this, ArcadeActivity.class)));
+        arcade.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF7044C8));
+        arcade.setTextColor(0xFFFFFFFF);
+        root.addView(arcade, new LinearLayout.LayoutParams(-1, dp(56)));
+
         Button localLibrary = new Button(this);
         localLibrary.setText("ABRIR BIBLIOTECA LOCAL (MP3 / MP4)");
         localLibrary.setOnClickListener(v -> startActivity(new Intent(this, LocalMediaActivity.class)));
-        root.addView(localLibrary, new LinearLayout.LayoutParams(-1, dp(56)));
+        LinearLayout.LayoutParams libraryParams = new LinearLayout.LayoutParams(-1, dp(56));
+        libraryParams.topMargin = dp(10);
+        root.addView(localLibrary, libraryParams);
 
         Button aiLanguage = new Button(this);
         aiLanguage.setText("AI LANGUAGE  ·  LETRAS E TRADUÇÃO");
