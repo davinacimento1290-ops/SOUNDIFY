@@ -21,6 +21,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".ArcadeActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".AiLanguageActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".SoundverseActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".LocalMediaActivity" android:exported="false" android:screenOrientation="portrait" />
