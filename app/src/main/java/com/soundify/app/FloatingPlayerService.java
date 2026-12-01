@@ -34,6 +34,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.text.SpannableStringBuilder;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.BackgroundColorSpan;
 import android.text.style.StyleSpan;
 import android.content.Intent;
 import android.graphics.Color;
@@ -2539,7 +2540,9 @@ public class FloatingPlayerService extends Service {
         lyricsDisplay = text("A letra sincronizada aparecerá aqui durante a reprodução.", 15,
             Color.WHITE, true);
         lyricsDisplay.setPadding(dp(13), dp(14), dp(13), dp(14));
-        lyricsDisplay.setBackground(background(Color.rgb(10, 76, 166), Color.rgb(35, 119, 210), 12));
+        lyricsDisplay.setBackground(background(Color.rgb(12, 18, 30), Color.rgb(18, 29, 47), 12));
+        lyricsDisplay.setLineSpacing(dp(7), 1.0f);
+        lyricsDisplay.setIncludeFontPadding(false);
         lyricsScroll.addView(lyricsDisplay);
         LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(-1, dp(150));
         lyricsParams.topMargin = dp(3);
@@ -2741,8 +2744,15 @@ public class FloatingPlayerService extends Service {
             styled.append(visible);
             if (i < lines.length - 1) styled.append('\n');
             if (i == activeLine) {
-                styled.setSpan(new ForegroundColorSpan(Color.WHITE), start, styled.length(), 0);
-                styled.setSpan(new StyleSpan(Typeface.BOLD), start, styled.length(), 0);
+                styled.setSpan(new ForegroundColorSpan(Color.rgb(70, 190, 255)),
+                    start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                styled.setSpan(new BackgroundColorSpan(Color.rgb(20, 55, 91)),
+                    start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                styled.setSpan(new StyleSpan(Typeface.BOLD),
+                    start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else if (visible.trim().length() > 0) {
+                styled.setSpan(new ForegroundColorSpan(Color.rgb(190, 201, 218)),
+                    start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
         lyricsDisplay.setText(styled);
@@ -2752,10 +2762,14 @@ public class FloatingPlayerService extends Service {
         if ((trackChanged || lineChanged) && activeLine >= 0 && lyricsScroll != null) {
             final int lineToScroll = activeLine;
             lyricsScroll.post(() -> {
-                if (lyricsDisplay != null && lyricsScroll != null) {
-                    lyricsScroll.smoothScrollTo(0,
-                        Math.max(0, lineToScroll * lyricsDisplay.getLineHeight()));
-                }
+                if (lyricsDisplay == null || lyricsScroll == null) return;
+                android.text.Layout layout = lyricsDisplay.getLayout();
+                if (layout == null || lineToScroll < 0 || lineToScroll >= layout.getLineCount()) return;
+                int lineCenter = (layout.getLineTop(lineToScroll) + layout.getLineBottom(lineToScroll)) / 2;
+                int target = Math.max(0, lineCenter - lyricsScroll.getHeight() / 2);
+                // Immediate positioning avoids accumulating smooth-scroll lag when lines change quickly.
+                lyricsScroll.scrollTo(0, Math.min(target,
+                    Math.max(0, lyricsDisplay.getHeight() - lyricsScroll.getHeight())));
             });
         }
     }
@@ -2764,7 +2778,7 @@ public class FloatingPlayerService extends Service {
         @Override public void run() {
             if (musicPlayer != null && musicPlayer.isPlaying()) {
                 renderLyricsAtCurrentPosition();
-                handler.postDelayed(this, 100L);
+                handler.postDelayed(this, 60L);
             }
         }
     };
