@@ -47,32 +47,73 @@ public final class MusicBackupActivity extends Activity {
         super.onCreate(state);
         operation = getIntent() == null ? "export" : getIntent().getStringExtra("mode");
         if (!"import".equals(operation)) operation = "export";
-        Intent picker = new Intent("import".equals(operation)
+        final boolean importing = "import".equals(operation);
+        final int requestCode = importing ? REQUEST_IMPORT : REQUEST_EXPORT;
+        Intent picker = new Intent(importing
             ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_CREATE_DOCUMENT);
         picker.addCategory(Intent.CATEGORY_OPENABLE);
-        picker.setType("application/zip");
-        if ("import".equals(operation)) {
-            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            picker.putExtra(Intent.EXTRA_TITLE, "SOUNDIFY-Music-Backup.zip");
-            picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/octet-stream"});
+        if (importing) {
+            // A wildcard plus MIME hints is more compatible with OEM document providers
+            // that do not advertise ZIP files consistently (including some Android skins).
+            picker.setType("*/*");
+            picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/zip",
+                "application/x-zip-compressed",
+                "application/octet-stream"
+            });
+            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         } else {
-            picker.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            picker.setType("application/zip");
+            picker.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             picker.putExtra(Intent.EXTRA_TITLE, "SOUNDIFY-Music-Backup.zip");
         }
-        try { startActivityForResult(picker, "import".equals(operation) ? REQUEST_IMPORT : REQUEST_EXPORT); }
-        catch (Exception error) {
-            toast("Não foi possível abrir o seletor de arquivos.");
-            finish();
+
+        try {
+            startActivityForResult(Intent.createChooser(picker,
+                importing ? "Selecionar backup do SOUNDIFY" : "Salvar backup do SOUNDIFY"), requestCode);
+        } catch (Exception chooserError) {
+            // Some vendor ROMs fail to resolve a chooser even when the document provider exists.
+            try {
+                startActivityForResult(picker, requestCode);
+            } catch (Exception launchError) {
+                android.util.Log.e("SOUNDIFY_BACKUP", "Não foi possível abrir o seletor de documentos.",
+                    launchError);
+                toast("O Android não conseguiu abrir o seletor de arquivos. Verifique se há um app de Documentos ativo.");
+                finish();
+            }
         }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+        if (requestCode != REQUEST_IMPORT && requestCode != REQUEST_EXPORT) {
+            return;
+        }
+        if (resultCode != RESULT_OK || data == null) {
             finish();
             return;
         }
         Uri destination = data.getData();
+        if (destination == null && data.getClipData() != null
+                && data.getClipData().getItemCount() > 0) {
+            destination = data.getClipData().getItemAt(0).getUri();
+        }
+        if (destination == null) {
+            toast("Nenhum arquivo foi selecionado.");
+            finish();
+            return;
+        }
+        final Uri selectedDocument = destination;
+        try {
+            int grantFlags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if (grantFlags != 0) getContentResolver().takePersistableUriPermission(selectedDocument, grantFlags);
+        } catch (SecurityException ignored) {
+            // A provider may grant only a temporary URI permission; the current operation can still proceed.
+        } catch (UnsupportedOperationException ignored) { }
+
         showProgress("import".equals(operation) ? "Verificando e restaurando backup..." : "Criando backup da biblioteca...");
         worker.execute(() -> {
             try {
