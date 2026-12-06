@@ -2164,19 +2164,30 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaylistsDialog() {
-        ArrayList<String> names = new ArrayList<>(musicPlaylists.keySet());
-        ArrayList<String> options = new ArrayList<>(names);
-        options.add("＋ Criar playlist");
-        if (options.size() == 1) {
-            new AlertDialog.Builder(this).setTitle("Playlists")
-                .setItems(options.toArray(new String[0]), (dialog, which) -> createMusicPlaylist()).show();
-            return;
+        try {
+            ArrayList<String> names = new ArrayList<>();
+            for (String name : new ArrayList<>(musicPlaylists.keySet())) {
+                if (name != null && !name.trim().isEmpty()) names.add(name);
+            }
+            Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
+            ArrayList<String> options = new ArrayList<>(names);
+            options.add("＋ Criar playlist");
+            new AlertDialog.Builder(this)
+                .setTitle(names.isEmpty() ? "Playlists" : "Suas playlists")
+                .setItems(options.toArray(new String[0]), (dialog, which) -> {
+                    if (which < 0 || which >= options.size()) return;
+                    if (which == names.size()) {
+                        createMusicPlaylist();
+                    } else {
+                        String selectedName = names.get(which);
+                        if (musicPlaylists.containsKey(selectedName)) showPlaylistActions(selectedName);
+                        else setMusicStatus("Essa playlist foi alterada. Atualize a lista e tente novamente.");
+                    }
+                }).setNegativeButton("Fechar", null).show();
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao abrir playlists.", error);
+            setMusicStatus("Não foi possível abrir as playlists. Suas músicas foram preservadas.");
         }
-        new AlertDialog.Builder(this).setTitle("Suas playlists")
-            .setItems(options.toArray(new String[0]), (dialog, which) -> {
-                if (which == names.size()) createMusicPlaylist();
-                else showPlaylistActions(names.get(which));
-            }).setNegativeButton("Fechar", null).show();
     }
 
     private void createMusicPlaylist() {
@@ -2234,14 +2245,27 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaylistActions(String name) {
-        new AlertDialog.Builder(this).setTitle(name)
-            .setItems(new String[]{"Abrir/reproduzir", "Adicionar músicas da biblioteca",
-                "Renomear", "Excluir playlist"}, (dialog, which) -> {
-                if (which == 0) playMusicPlaylist(name);
-                else if (which == 1) showPlaylistTrackPicker(name);
-                else if (which == 2) renameMusicPlaylist(name);
-                else confirmDeleteMusicPlaylist(name);
-            }).show();
+        if (name == null || !musicPlaylists.containsKey(name)) {
+            setMusicStatus("Playlist não encontrada.");
+            return;
+        }
+        try {
+            new AlertDialog.Builder(this).setTitle(name)
+                .setItems(new String[]{"Abrir/reproduzir", "Adicionar músicas da biblioteca",
+                    "Renomear", "Excluir playlist"}, (dialog, which) -> {
+                    if (!musicPlaylists.containsKey(name)) {
+                        setMusicStatus("Essa playlist não está mais disponível.");
+                        return;
+                    }
+                    if (which == 0) playMusicPlaylist(name);
+                    else if (which == 1) showPlaylistTrackPicker(name);
+                    else if (which == 2) renameMusicPlaylist(name);
+                    else if (which == 3) confirmDeleteMusicPlaylist(name);
+                }).show();
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao abrir ações da playlist.", error);
+            setMusicStatus("Não foi possível abrir esta playlist.");
+        }
     }
 
     private void playMusicPlaylist(String name) {
@@ -2260,11 +2284,19 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaylistTrackPicker(String name) {
+        ArrayList<String> trackSnapshot = new ArrayList<>(musicUris);
         ArrayList<Integer> indices = new ArrayList<>();
         ArrayList<String> labels = new ArrayList<>();
-        for (int i = 0; i < musicUris.size(); i++) {
+        ArrayList<String> existingTracks = musicPlaylists.get(name);
+        if (existingTracks == null) {
+            setMusicStatus("Playlist não encontrada.");
+            return;
+        }
+        ArrayList<String> existingSnapshot = new ArrayList<>(existingTracks);
+        for (int i = 0; i < trackSnapshot.size(); i++) {
             indices.add(i);
-            labels.add(trackTitle(musicUris.get(i)) + (musicPlaylists.get(name).contains(musicUris.get(i)) ? "  ✓" : ""));
+            String uri = trackSnapshot.get(i);
+            labels.add(trackTitle(uri) + (existingSnapshot.contains(uri) ? "  ✓" : ""));
         }
         if (labels.isEmpty()) {
             setMusicStatus("Adicione músicas à biblioteca primeiro.");
@@ -2273,7 +2305,7 @@ public class FloatingPlayerService extends Service {
         boolean[] selected = new boolean[indices.size()];
         ArrayList<Integer> chosen = new ArrayList<>();
         for (int i = 0; i < indices.size(); i++) {
-            if (musicPlaylists.get(name).contains(musicUris.get(i))) {
+            if (existingSnapshot.contains(trackSnapshot.get(i))) {
                 selected[i] = true;
                 chosen.add(i);
             }
@@ -2285,9 +2317,23 @@ public class FloatingPlayerService extends Service {
             }).setNegativeButton("Cancelar", null)
             .setPositiveButton("Salvar", (dialog, which) -> {
                 ArrayList<String> tracks = musicPlaylists.get(name);
+                if (tracks == null) {
+                    setMusicStatus("A playlist foi removida antes de salvar.");
+                    return;
+                }
                 tracks.clear();
-                for (int selectedIndex : chosen) tracks.add(musicUris.get(indices.get(selectedIndex)));
-                persistMusicCollections();
+                for (int selectedIndex : chosen) {
+                    if (selectedIndex >= 0 && selectedIndex < indices.size()) {
+                        int trackIndex = indices.get(selectedIndex);
+                        if (trackIndex >= 0 && trackIndex < trackSnapshot.size()) {
+                            tracks.add(trackSnapshot.get(trackIndex));
+                        }
+                    }
+                }
+                if (!persistMusicCollections()) {
+                    setMusicStatus("Não foi possível salvar as músicas da playlist.");
+                    return;
+                }
                 setMusicStatus("Playlist atualizada: " + name);
             }).show();
     }
@@ -2471,6 +2517,24 @@ public class FloatingPlayerService extends Service {
             buildEqualizerModule();
     }
 
+    private void showEqualizerPresetDialog() {
+        final String[] profiles = {"Flat", "Graves", "Vocal", "Agudos", "Clássico"};
+        try {
+            new AlertDialog.Builder(this)
+                .setTitle("Perfis de equalização")
+                .setItems(profiles, (dialog, which) -> {
+                    if (which < 0 || which >= profiles.length) return;
+                    // O diálogo precisa terminar de fechar antes de reconstruir a tela do módulo.
+                    handler.post(() -> applyEqualizerPreset(profiles[which]));
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_EQ", "Falha ao abrir perfis de equalização.", error);
+            setMusicStatus("Não foi possível abrir os perfis de equalização.");
+        }
+    }
+
     private void applyEqualizerPreset(String preset) {
         if (preset == null || !("Flat".equals(preset) || "Graves".equals(preset)
                 || "Vocal".equals(preset) || "Agudos".equals(preset) || "Clássico".equals(preset))) {
@@ -2513,7 +2577,15 @@ public class FloatingPlayerService extends Service {
             applyEqualizerToneControls();
             setMusicStatus("Equalização aplicada: " + preset + ".");
             if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
-                buildEqualizerModule();
+                handler.post(() -> {
+                    if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
+                        try { buildEqualizerModule(); }
+                        catch (RuntimeException uiError) {
+                            android.util.Log.e("SOUNDIFY_EQ", "Falha ao atualizar tela do equalizador.", uiError);
+                            setMusicStatus("Perfil aplicado, mas a tela do equalizador não pôde ser atualizada.");
+                        }
+                    }
+                });
             }
         } catch (Exception error) {
             setMusicStatus("O dispositivo não conseguiu aplicar esse perfil. Tente outro perfil.");
@@ -2569,11 +2641,7 @@ public class FloatingPlayerService extends Service {
         LinearLayout.LayoutParams presetParams = new LinearLayout.LayoutParams(-1, dp(42));
         presetParams.topMargin = dp(8);
         playerModuleScreen.addView(presets, presetParams);
-        presets.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Perfis de equalização")
-            .setItems(new String[]{"Flat", "Graves", "Vocal", "Agudos", "Clássico"},
-                (dialog, which) -> applyEqualizerPreset(new String[]{"Flat", "Graves", "Vocal", "Agudos", "Clássico"}[which]))
-            .show());
+        presets.setOnClickListener(v -> showEqualizerPresetDialog());
         for (short band = 0; band < bandCount; band++) {
             final short bandIndex = band;
             int frequencyHz = musicEqualizer.getCenterFreq(band) / 1000;
