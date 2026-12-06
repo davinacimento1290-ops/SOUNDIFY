@@ -2514,7 +2514,7 @@ public class FloatingPlayerService extends Service {
         lyricsScroll = new ScrollView(this);
         lyricsScroll.setVerticalScrollBarEnabled(false);
         lyricsDisplay = text("A letra sincronizada aparecerá aqui durante a reprodução.", 13,
-            Color.rgb(190, 205, 225), false);
+            Color.WHITE, false);
         lyricsDisplay.setPadding(dp(10), dp(12), dp(10), dp(12));
         lyricsScroll.addView(lyricsDisplay);
         LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(-1, dp(150));
@@ -2576,8 +2576,9 @@ public class FloatingPlayerService extends Service {
             styled.append(visible);
             if (i < lines.length - 1) styled.append('\n');
             if (i == activeLine) {
-                styled.setSpan(new ForegroundColorSpan(Color.rgb(103, 232, 249)), start, styled.length(), 0);
-                styled.setSpan(new StyleSpan(Typeface.BOLD), start, styled.length(), 0);
+                // Mantém as linhas inativas neutras e destaca somente a linha
+                // sincronizada atual em vermelho, sem alterar a timeline.
+                styled.setSpan(new ForegroundColorSpan(Color.RED), start, styled.length(), 0);
             }
         }
         lyricsDisplay.setText(styled);
