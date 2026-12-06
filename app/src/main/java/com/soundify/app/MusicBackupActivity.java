@@ -117,8 +117,8 @@ public final class MusicBackupActivity extends Activity {
         showProgress("import".equals(operation) ? "Verificando e restaurando backup..." : "Criando backup da biblioteca...");
         worker.execute(() -> {
             try {
-                if (requestCode == REQUEST_EXPORT) exportBackup(destination);
-                else if (requestCode == REQUEST_IMPORT) restoreBackup(destination);
+                if (requestCode == REQUEST_EXPORT) exportBackup(selectedDocument);
+                else if (requestCode == REQUEST_IMPORT) restoreBackup(selectedDocument);
                 else throw new java.io.IOException("Operação de backup desconhecida.");
                 runOnUiThread(() -> {
                     dismissProgress();
