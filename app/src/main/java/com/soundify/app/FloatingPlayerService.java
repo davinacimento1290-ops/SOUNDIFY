@@ -105,6 +105,7 @@ public class FloatingPlayerService extends Service {
     private TextView miniPlayerTime;
     private WindowManager.LayoutParams miniPlayerParams;
     private TextView compactLyricsText;
+    private ScrollView compactLyricsScroll;
     private TextView compactLyricsTitle;
     private boolean compactLyricsMode = false;
     private String lastDynamicThemeUri = null;
@@ -459,6 +460,7 @@ public class FloatingPlayerService extends Service {
             try { windowManager.removeView(compactLyricsOverlay); } catch (Exception ignored) { }
             compactLyricsOverlay = null;
             compactLyricsText = null;
+            compactLyricsScroll = null;
             compactLyricsTitle = null;
         }
         compactLyricsMode = false;
@@ -2708,6 +2710,7 @@ public class FloatingPlayerService extends Service {
             String emptyMessage = "Nenhuma letra encontrada ainda. A busca automática continuará quando houver metadados.";
             if (lyricsDisplay != null && !emptyMessage.contentEquals(lyricsDisplay.getText())) lyricsDisplay.setText(emptyMessage);
             if (compactLyricsText != null) compactLyricsText.setText(emptyMessage);
+            if (compactLyricsScroll != null) compactLyricsScroll.post(() -> compactLyricsScroll.scrollTo(0, 0));
             lastRenderedLyricsUri = uri;
             lastRenderedLyricsText = "";
             lastRenderedLyricsLine = -1;
@@ -2723,9 +2726,11 @@ public class FloatingPlayerService extends Service {
         if (!trackChanged && !contentChanged && !lineChanged) return;
 
         SpannableStringBuilder styled = new SpannableStringBuilder();
+        int activeLineStart = -1;
         for (int i = 0; i < lines.length; i++) {
             int start = styled.length();
             String visible = lines[i].replaceFirst("^\\s*\\[\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]\\s*", "");
+            if (i == activeLine) activeLineStart = start;
             styled.append(visible);
             if (i < lines.length - 1) styled.append('\n');
             if (i == activeLine) {
@@ -2736,6 +2741,19 @@ public class FloatingPlayerService extends Service {
         }
         if (lyricsDisplay != null) lyricsDisplay.setText(styled);
         if (compactLyricsText != null) compactLyricsText.setText(styled);
+        if (compactLyricsScroll != null && compactLyricsText != null
+                && (trackChanged || contentChanged || lineChanged)) {
+            final int targetOffset = activeLineStart;
+            compactLyricsText.post(() -> {
+                if (compactLyricsText == null || compactLyricsScroll == null) return;
+                android.text.Layout textLayout = compactLyricsText.getLayout();
+                if (textLayout == null) {
+                    compactLyricsText.post(() -> scrollCompactLyricsToOffset(targetOffset));
+                } else {
+                    scrollCompactLyricsToOffset(targetOffset);
+                }
+            });
+        }
         lastRenderedLyricsUri = uri;
         lastRenderedLyricsText = lyrics;
         lastRenderedLyricsLine = activeLine;
@@ -2748,6 +2766,20 @@ public class FloatingPlayerService extends Service {
                 }
             });
         }
+    }
+
+    private void scrollCompactLyricsToOffset(int textOffset) {
+        if (compactLyricsText == null || compactLyricsScroll == null) return;
+        if (textOffset < 0) {
+            compactLyricsScroll.smoothScrollTo(0, 0);
+            return;
+        }
+        android.text.Layout textLayout = compactLyricsText.getLayout();
+        if (textLayout == null) return;
+        int safeOffset = Math.min(textOffset, Math.max(0, compactLyricsText.length() - 1));
+        int visualLine = textLayout.getLineForOffset(safeOffset);
+        int targetY = textLayout.getLineTop(visualLine);
+        compactLyricsScroll.smoothScrollTo(0, Math.max(0, targetY));
     }
 
     private final Runnable lyricsSyncTask = new Runnable() {
@@ -4272,6 +4304,7 @@ public class FloatingPlayerService extends Service {
             try { windowManager.removeView(compactLyricsOverlay); } catch (Exception ignored) { }
             compactLyricsOverlay = null;
             compactLyricsText = null;
+            compactLyricsScroll = null;
             compactLyricsTitle = null;
             compactLyricsMode = false;
         }
@@ -4428,16 +4461,20 @@ public class FloatingPlayerService extends Service {
         compactLyricsTitle.setMaxLines(1);
         compactLyricsTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         compact.addView(compactLyricsTitle, new LinearLayout.LayoutParams(-1, dp(24)));
+        compactLyricsScroll = new ScrollView(this);
+        compactLyricsScroll.setVerticalScrollBarEnabled(false);
+        compactLyricsScroll.setFillViewport(false);
         compactLyricsText = text("Carregando letras…", 13, Color.WHITE, false);
-        compactLyricsText.setMaxLines(4);
-        compactLyricsText.setGravity(Gravity.CENTER_VERTICAL);
-        compact.addView(compactLyricsText, new LinearLayout.LayoutParams(-1, 0, 1));
+        compactLyricsText.setGravity(Gravity.TOP | Gravity.START);
+        compactLyricsText.setPadding(0, dp(2), 0, dp(2));
+        compactLyricsScroll.addView(compactLyricsText, new ScrollView.LayoutParams(-1, -2));
+        compact.addView(compactLyricsScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         compact.setOnClickListener(v -> {
             compactLyricsMode = false;
             if (compactLyricsOverlay != null) {
                 try { windowManager.removeView(compactLyricsOverlay); } catch (Exception ignored) { }
             }
-            compactLyricsOverlay = null; compactLyricsText = null; compactLyricsTitle = null;
+            compactLyricsOverlay = null; compactLyricsText = null; compactLyricsScroll = null; compactLyricsTitle = null;
             showBubble();
             lastRenderedLyricsUri = null;
             renderLyricsAtCurrentPosition();
@@ -4457,7 +4494,7 @@ public class FloatingPlayerService extends Service {
             lastRenderedLyricsUri = null;
             renderLyricsAtCurrentPosition();
         } catch (Exception error) {
-            compactLyricsOverlay = null; compactLyricsText = null; compactLyricsTitle = null;
+            compactLyricsOverlay = null; compactLyricsText = null; compactLyricsScroll = null; compactLyricsTitle = null;
             compactLyricsMode = false;
             showBubble();
             setMusicStatus("Não foi possível abrir as letras compactas: " + error.getMessage());
