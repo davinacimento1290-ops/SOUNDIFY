@@ -25,6 +25,7 @@ import android.media.audiofx.Equalizer;
 import android.media.audiofx.Visualizer;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -97,6 +98,11 @@ public class FloatingPlayerService extends Service {
 
     private WindowManager windowManager;
     private TextView bubble;
+    private View compactLyricsOverlay;
+    private TextView compactLyricsText;
+    private TextView compactLyricsTitle;
+    private boolean compactLyricsMode = false;
+    private String lastDynamicThemeUri = null;
     private View panel;
     private WindowManager.LayoutParams bubbleParams;
     private ProgressBar progressBar;
@@ -439,6 +445,13 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showBubble() {
+        if (compactLyricsOverlay != null) {
+            try { windowManager.removeView(compactLyricsOverlay); } catch (Exception ignored) { }
+            compactLyricsOverlay = null;
+            compactLyricsText = null;
+            compactLyricsTitle = null;
+        }
+        compactLyricsMode = false;
         if (bubble != null || !android.provider.Settings.canDrawOverlays(this)) return;
         bubble = new TextView(this);
         bubble.setText("M");
@@ -2521,6 +2534,9 @@ public class FloatingPlayerService extends Service {
         lyricsParams.topMargin = dp(6);
         playerModuleScreen.addView(lyricsScroll, lyricsParams);
         renderLyricsAtCurrentPosition();
+        Button compactMode = button("♫  Usar letras compactas sobre o jogo");
+        playerModuleScreen.addView(compactMode, new LinearLayout.LayoutParams(-1, dp(42)));
+        compactMode.setOnClickListener(v -> showCompactLyricsOverlay());
         Button refreshLyrics = button("BUSCAR LETRAS AUTOMATICAMENTE");
         playerModuleScreen.addView(refreshLyrics, new LinearLayout.LayoutParams(-1, dp(42)));
         refreshLyrics.setOnClickListener(v -> {
@@ -2547,14 +2563,15 @@ public class FloatingPlayerService extends Service {
     }
 
     private void renderLyricsAtCurrentPosition() {
-        if (lyricsDisplay == null) return;
+        if (lyricsDisplay == null && compactLyricsText == null) return;
         String uri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : currentLyricsUri;
         String lyrics = uri == null ? "" : trackLyrics.containsKey(uri) ? trackLyrics.get(uri) : "";
         String[] lines = lyrics.split("\\r?\\n");
         if (lines.length == 0 || lyrics.trim().isEmpty()) {
             String emptyMessage = "Nenhuma letra encontrada ainda. A busca automática continuará quando houver metadados.";
-            if (!emptyMessage.contentEquals(lyricsDisplay.getText())) lyricsDisplay.setText(emptyMessage);
+            if (lyricsDisplay != null && !emptyMessage.contentEquals(lyricsDisplay.getText())) lyricsDisplay.setText(emptyMessage);
+            if (compactLyricsText != null) compactLyricsText.setText(emptyMessage);
             lastRenderedLyricsUri = uri;
             lastRenderedLyricsText = "";
             lastRenderedLyricsLine = -1;
@@ -2581,11 +2598,12 @@ public class FloatingPlayerService extends Service {
                 styled.setSpan(new ForegroundColorSpan(Color.RED), start, styled.length(), 0);
             }
         }
-        lyricsDisplay.setText(styled);
+        if (lyricsDisplay != null) lyricsDisplay.setText(styled);
+        if (compactLyricsText != null) compactLyricsText.setText(styled);
         lastRenderedLyricsUri = uri;
         lastRenderedLyricsText = lyrics;
         lastRenderedLyricsLine = activeLine;
-        if ((trackChanged || lineChanged) && activeLine >= 0 && lyricsScroll != null) {
+        if ((trackChanged || lineChanged) && activeLine >= 0 && lyricsScroll != null && lyricsDisplay != null) {
             final int lineToScroll = activeLine;
             lyricsScroll.post(() -> {
                 if (lyricsDisplay != null && lyricsScroll != null) {
@@ -2622,6 +2640,10 @@ public class FloatingPlayerService extends Service {
         if (message != null) setMusicStatus(message);
         if (musicPlayButton != null) {
             musicPlayButton.setText(musicPlayer != null && musicPlayer.isPlaying() ? "Ⅱ  Pausar" : "▶  Reproduzir");
+        }
+        if (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
+            updateCompactLyricsTitle(trackTitle(musicUris.get(currentMusicIndex)));
+            updateDynamicThemeFromCurrentTrack(musicUris.get(currentMusicIndex));
         }
         if (nowPlayingTitle != null) {
             if (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
@@ -3893,6 +3915,110 @@ public class FloatingPlayerService extends Service {
             playerContent, playerHome, playerLibraryScreen, playerModuleScreen);
     }
 
+    private void updateDynamicThemeFromCurrentTrack(String uri) {
+        SharedPreferences prefs = prefsForTheme();
+        if (!prefs.getBoolean("player_theme_dynamic_color", false) || uri == null
+                || uri.equals(lastDynamicThemeUri)) return;
+        lastDynamicThemeUri = uri;
+        JSONObject metadata = metadataFor(uri);
+        String path = metadata.optString("coverPath", "");
+        if (path.isEmpty()) return;
+        Bitmap bitmap = null;
+        try {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = 8;
+            bitmap = BitmapFactory.decodeFile(path, options);
+            if (bitmap == null) return;
+            long red = 0L, green = 0L, blue = 0L, count = 0L;
+            int stepX = Math.max(1, bitmap.getWidth() / 24);
+            int stepY = Math.max(1, bitmap.getHeight() / 24);
+            for (int y = 0; y < bitmap.getHeight(); y += stepY) {
+                for (int x = 0; x < bitmap.getWidth(); x += stepX) {
+                    int color = bitmap.getPixel(x, y);
+                    if (Color.alpha(color) < 128) continue;
+                    red += Color.red(color); green += Color.green(color); blue += Color.blue(color); count++;
+                }
+            }
+            if (count == 0L) return;
+            int average = Color.rgb((int)(red / count), (int)(green / count), (int)(blue / count));
+            float[] hsv = new float[3];
+            Color.colorToHSV(average, hsv);
+            hsv[1] = Math.max(0.48f, Math.min(0.88f, hsv[1]));
+            hsv[2] = Math.max(0.72f, Math.min(0.96f, hsv[2]));
+            prefs.edit().putInt("player_theme_dynamic_accent_color", Color.HSVToColor(hsv)).apply();
+            applyPlayerTheme();
+        } catch (Exception error) {
+            android.util.Log.w("SOUNDIFY_THEME", "Não foi possível extrair as cores da capa", error);
+        } finally {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+        }
+    }
+
+    private void updateCompactLyricsTitle(String title) {
+        if (compactLyricsTitle != null) compactLyricsTitle.setText("♫  " + title + "  ·  tocar para voltar");
+    }
+
+    private void showCompactLyricsOverlay() {
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            setMusicStatus("Permita sobreposição para usar letras compactas sobre outros apps.");
+            return;
+        }
+        if (currentMusicIndex < 0 || currentMusicIndex >= musicUris.size()) {
+            setMusicStatus("Reproduza uma música antes de abrir as letras compactas.");
+            return;
+        }
+        if (compactLyricsOverlay != null) return;
+        if (panelOpen) closePanel();
+        if (bubble != null) {
+            try { windowManager.removeView(bubble); } catch (Exception ignored) { }
+            bubble = null;
+        }
+        LinearLayout compact = new LinearLayout(this);
+        compact.setOrientation(LinearLayout.VERTICAL);
+        compact.setPadding(dp(12), dp(8), dp(12), dp(8));
+        compact.setBackground(background(Color.argb(232, 10, 16, 29), Color.rgb(75, 85, 99), 14));
+        compact.setElevation(dp(10));
+        compactLyricsTitle = text("♫  " + trackTitle(musicUris.get(currentMusicIndex)) + "  ·  tocar para voltar",
+            10, Color.WHITE, true);
+        compactLyricsTitle.setMaxLines(1);
+        compactLyricsTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        compact.addView(compactLyricsTitle, new LinearLayout.LayoutParams(-1, dp(24)));
+        compactLyricsText = text("Carregando letras…", 13, Color.WHITE, false);
+        compactLyricsText.setMaxLines(4);
+        compactLyricsText.setGravity(Gravity.CENTER_VERTICAL);
+        compact.addView(compactLyricsText, new LinearLayout.LayoutParams(-1, 0, 1));
+        compact.setOnClickListener(v -> {
+            compactLyricsMode = false;
+            if (compactLyricsOverlay != null) {
+                try { windowManager.removeView(compactLyricsOverlay); } catch (Exception ignored) { }
+            }
+            compactLyricsOverlay = null; compactLyricsText = null; compactLyricsTitle = null;
+            showBubble();
+            lastRenderedLyricsUri = null;
+            renderLyricsAtCurrentPosition();
+        });
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            Math.min(dp(300), getResources().getDisplayMetrics().widthPixels - dp(24)), dp(112),
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        params.y = dp(42);
+        try {
+            windowManager.addView(compact, params);
+            compactLyricsOverlay = compact;
+            compactLyricsMode = true;
+            lastRenderedLyricsUri = null;
+            renderLyricsAtCurrentPosition();
+        } catch (Exception error) {
+            compactLyricsOverlay = null; compactLyricsText = null; compactLyricsTitle = null;
+            compactLyricsMode = false;
+            showBubble();
+            setMusicStatus("Não foi possível abrir as letras compactas: " + error.getMessage());
+        }
+    }
+
     private void addPlayerThemeControls(SharedPreferences prefs) {
         String[] modes = {"system", "dark", "light"};
         String[] labels = {"Seguir sistema", "Escuro", "Claro"};
@@ -3914,6 +4040,20 @@ public class FloatingPlayerService extends Service {
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        CheckBox dynamicCoverColors = new CheckBox(this);
+        dynamicCoverColors.setText("Usar cores extraídas da capa da música");
+        dynamicCoverColors.setTextColor(Color.WHITE);
+        dynamicCoverColors.setTextSize(12);
+        dynamicCoverColors.setChecked(prefs.getBoolean("player_theme_dynamic_color", false));
+        playerModuleScreen.addView(dynamicCoverColors, new LinearLayout.LayoutParams(-1, dp(42)));
+        dynamicCoverColors.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean("player_theme_dynamic_color", checked).apply();
+            lastDynamicThemeUri = null;
+            if (checked && currentMusicIndex >= 0 && currentMusicIndex < musicUris.size())
+                updateDynamicThemeFromCurrentTrack(musicUris.get(currentMusicIndex));
+            else applyPlayerTheme();
         });
 
         String[] accentNames = {"Ciano", "Índigo", "Violeta", "Rosa", "Verde", "Laranja"};
