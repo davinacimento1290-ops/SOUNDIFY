@@ -4395,8 +4395,9 @@ public class FloatingPlayerService extends Service {
             }
         } catch (Exception ignored) { }
         if (miniPlayerPlayback != null) miniPlayerPlayback.setText(playing ? "TOCANDO AGORA" : "PAUSADO");
-        if (miniPlayerTime != null) miniPlayerTime.setText(formatPlaybackTime(position)
-            + " / " + formatPlaybackTime(duration));
+        if (miniPlayerTime != null) miniPlayerTime.setText(formatPlaybackTime(
+            (int) Math.min(Integer.MAX_VALUE, position)) + " / " + formatPlaybackTime(
+            (int) Math.min(Integer.MAX_VALUE, duration)));
     }
 
     private void showCompactLyricsOverlay() {
