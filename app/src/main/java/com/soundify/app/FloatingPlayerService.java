@@ -181,6 +181,7 @@ public class FloatingPlayerService extends Service {
     private final ExecutorService mediaImports = Executors.newSingleThreadExecutor();
     private final ExecutorService lyricsExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService journalExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
     private volatile boolean serviceDestroyed = false;
     private final Runnable crossfadeMonitor = new Runnable() {
         @Override public void run() {
@@ -2740,6 +2741,7 @@ public class FloatingPlayerService extends Service {
         lyricsParams.topMargin = dp(6);
         playerModuleScreen.addView(lyricsScroll, lyricsParams);
         renderLyricsAtCurrentPosition();
+        startLyricsSynchronization();
         Button compactMode = button("♫  Usar letras compactas sobre o jogo");
         playerModuleScreen.addView(compactMode, new LinearLayout.LayoutParams(-1, dp(42)));
         compactMode.setOnClickListener(v -> showCompactLyricsOverlay());
@@ -2850,18 +2852,26 @@ public class FloatingPlayerService extends Service {
         compactLyricsScroll.smoothScrollTo(0, Math.max(0, targetY));
     }
 
+    private boolean isLyricsSurfaceVisible() {
+        if (compactLyricsOverlay != null && compactLyricsText != null) return true;
+        return panelOpen && lyricsDisplay != null && lyricsDisplay.isShown();
+    }
+
     private final Runnable lyricsSyncTask = new Runnable() {
         @Override public void run() {
-            if (musicPlayer != null && musicPlayer.isPlaying()) {
-                renderLyricsAtCurrentPosition();
-                handler.postDelayed(this, 100L);
-            }
+            if (serviceDestroyed || musicPlayer == null || !musicPlayer.isPlaying()) return;
+            if (!isLyricsSurfaceVisible()) return;
+            renderLyricsAtCurrentPosition();
+            // 4 atualizações por segundo são suficientes para acompanhar as letras.
+            handler.postDelayed(this, 250L);
         }
     };
 
     private void startLyricsSynchronization() {
         handler.removeCallbacks(lyricsSyncTask);
-        handler.post(lyricsSyncTask);
+        if (musicPlayer != null && musicPlayer.isPlaying() && isLyricsSurfaceVisible()) {
+            handler.post(lyricsSyncTask);
+        }
     }
 
     private void stopLyricsSynchronization() {
@@ -4371,37 +4381,43 @@ public class FloatingPlayerService extends Service {
             applyPlayerTheme();
             return;
         }
-        Bitmap bitmap = null;
-        try {
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inSampleSize = 8;
-            bitmap = BitmapFactory.decodeFile(path, options);
-            if (bitmap == null) return;
-            long red = 0L, green = 0L, blue = 0L, count = 0L;
-            int stepX = Math.max(1, bitmap.getWidth() / 24);
-            int stepY = Math.max(1, bitmap.getHeight() / 24);
-            for (int y = 0; y < bitmap.getHeight(); y += stepY) {
-                for (int x = 0; x < bitmap.getWidth(); x += stepX) {
-                    int color = bitmap.getPixel(x, y);
-                    if (Color.alpha(color) < 128) continue;
-                    red += Color.red(color); green += Color.green(color); blue += Color.blue(color); count++;
+        // Decodificação/amostragem da capa fora da UI thread para reduzir travamentos.
+        artworkExecutor.execute(() -> {
+            Bitmap bitmap = null;
+            try {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inSampleSize = 8;
+                bitmap = BitmapFactory.decodeFile(path, options);
+                if (bitmap == null) return;
+                long red = 0L, green = 0L, blue = 0L, count = 0L;
+                int stepX = Math.max(1, bitmap.getWidth() / 24);
+                int stepY = Math.max(1, bitmap.getHeight() / 24);
+                for (int y = 0; y < bitmap.getHeight(); y += stepY) {
+                    for (int x = 0; x < bitmap.getWidth(); x += stepX) {
+                        int color = bitmap.getPixel(x, y);
+                        if (Color.alpha(color) < 128) continue;
+                        red += Color.red(color); green += Color.green(color); blue += Color.blue(color); count++;
+                    }
                 }
+                if (count == 0L) return;
+                int average = Color.rgb((int)(red / count), (int)(green / count), (int)(blue / count));
+                float[] hsv = new float[3];
+                Color.colorToHSV(average, hsv);
+                hsv[1] = Math.max(0.48f, Math.min(0.88f, hsv[1]));
+                hsv[2] = Math.max(0.72f, Math.min(0.96f, hsv[2]));
+                int accent = Color.HSVToColor(hsv);
+                handler.post(() -> {
+                    if (serviceDestroyed || !uri.equals(lastDynamicThemeUri)) return;
+                    prefs.edit().putInt("player_theme_dynamic_accent_color", accent).apply();
+                    applyPlayerTheme();
+                });
+            } catch (Exception error) {
+                android.util.Log.w("SOUNDIFY_THEME", "Não foi possível extrair as cores da capa", error);
+            } finally {
+                if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
             }
-            if (count == 0L) return;
-            int average = Color.rgb((int)(red / count), (int)(green / count), (int)(blue / count));
-            float[] hsv = new float[3];
-            Color.colorToHSV(average, hsv);
-            hsv[1] = Math.max(0.48f, Math.min(0.88f, hsv[1]));
-            hsv[2] = Math.max(0.72f, Math.min(0.96f, hsv[2]));
-            prefs.edit().putInt("player_theme_dynamic_accent_color", Color.HSVToColor(hsv)).apply();
-            applyPlayerTheme();
-        } catch (Exception error) {
-            android.util.Log.w("SOUNDIFY_THEME", "Não foi possível extrair as cores da capa", error);
-        } finally {
-            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
-        }
+        });
     }
-
     private void updateCompactLyricsTitle(String title) {
         if (compactLyricsTitle != null) compactLyricsTitle.setText("♫  " + title + "  ·  tocar para voltar");
         updateMiniPlayerOverlay();
@@ -4626,9 +4642,11 @@ public class FloatingPlayerService extends Service {
             compactLyricsMode = true;
             lastRenderedLyricsUri = null;
             renderLyricsAtCurrentPosition();
+            startLyricsSynchronization();
         } catch (Exception error) {
             compactLyricsOverlay = null; compactLyricsText = null; compactLyricsScroll = null; compactLyricsTitle = null;
             compactLyricsMode = false;
+            stopLyricsSynchronization();
             showBubble();
             setMusicStatus("Não foi possível abrir as letras compactas: " + error.getMessage());
         }
@@ -4962,6 +4980,7 @@ public class FloatingPlayerService extends Service {
             audioBecomingNoisyReceiver = null;
         }
         mediaImports.shutdown();
+        artworkExecutor.shutdownNow();
         lyricsExecutor.shutdownNow();
         journalExecutor.shutdown();
         stopMusicPlayback();
