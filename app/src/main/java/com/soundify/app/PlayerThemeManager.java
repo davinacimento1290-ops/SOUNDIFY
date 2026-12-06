@@ -46,14 +46,27 @@ final class PlayerThemeManager {
         boolean light = "light".equals(mode) || ("system".equals(mode) && systemLight);
         int accentIndex = Math.max(0, Math.min(ACCENTS.length - 1,
             preferences.getInt("player_theme_accent", 0)));
-        int accent = preferences.getBoolean("player_theme_dynamic_color", false)
+        boolean dynamic = preferences.getBoolean("player_theme_dynamic_color", false);
+        int accent = dynamic
             ? preferences.getInt("player_theme_dynamic_accent_color", ACCENTS[accentIndex])
             : ACCENTS[accentIndex];
-        return light
-            ? new Palette(Color.rgb(242, 246, 252), Color.WHITE, Color.rgb(18, 29, 45),
-                Color.rgb(91, 107, 128), accent)
-            : new Palette(Color.rgb(7, 13, 25), Color.rgb(14, 27, 45), Color.WHITE,
-                Color.rgb(160, 180, 205), accent);
+        if (light) {
+            return new Palette(Color.rgb(242, 246, 252), Color.WHITE, Color.rgb(18, 29, 45),
+                Color.rgb(91, 107, 128), accent);
+        }
+        if (dynamic) {
+            float[] hsv = new float[3];
+            Color.colorToHSV(accent, hsv);
+            hsv[1] = 0.52f;
+            hsv[2] = 0.105f;
+            int background = Color.HSVToColor(hsv);
+            hsv[2] = 0.19f;
+            int surface = Color.HSVToColor(hsv);
+            return new Palette(background, surface, Color.WHITE,
+                Color.rgb(175, 190, 210), accent);
+        }
+        return new Palette(Color.rgb(7, 13, 25), Color.rgb(14, 27, 45), Color.WHITE,
+            Color.rgb(160, 180, 205), accent);
     }
 
     static void apply(Context context, SharedPreferences preferences, View... roots) {
