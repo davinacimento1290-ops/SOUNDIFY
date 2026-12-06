@@ -2366,10 +2366,16 @@ public class FloatingPlayerService extends Service {
     private void saveEqualizerBand(short band, short level) {
         if (musicEqualizer == null) return;
         try {
-            musicEqualizer.setBandLevel(band, level);
             SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+            int bass = prefs.getInt("equalizer_bass", 0);
+            int treble = prefs.getInt("equalizer_treble", 0);
+            int hz = musicEqualizer.getCenterFreq(band) / 1000;
+            int toneOffset = hz <= 250 ? Math.round(bass * 6f)
+                : hz >= 4000 ? Math.round(treble * 6f) : 0;
+            short baseline = (short)Math.max(musicEqualizer.getBandLevelRange()[0],
+                Math.min(musicEqualizer.getBandLevelRange()[1], level - toneOffset));
             JSONObject levels = new JSONObject(prefs.getString("equalizer_levels", "{}"));
-            levels.put(String.valueOf(band), level);
+            levels.put(String.valueOf(band), baseline);
             prefs.edit().putString("equalizer_levels", levels.toString()).apply();
             applyEqualizerToneControls();
         } catch (Exception ignored) { }
