@@ -2348,6 +2348,7 @@ public class FloatingPlayerService extends Service {
                     musicEqualizer.setBandLevel(band, safeLevel);
                 }
             }
+            applyEqualizerToneControls();
             // Se o usuário escolheu um perfil sem uma sessão de áudio ativa,
             // aplica o perfil automaticamente quando a próxima faixa iniciar.
             if (levels.length() == 0) {
@@ -2370,7 +2371,38 @@ public class FloatingPlayerService extends Service {
             JSONObject levels = new JSONObject(prefs.getString("equalizer_levels", "{}"));
             levels.put(String.valueOf(band), level);
             prefs.edit().putString("equalizer_levels", levels.toString()).apply();
+            applyEqualizerToneControls();
         } catch (Exception ignored) { }
+    }
+
+    private void applyEqualizerToneControls() {
+        if (musicEqualizer == null) return;
+        try {
+            SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+            int bass = Math.max(-100, Math.min(100, prefs.getInt("equalizer_bass", 0)));
+            int treble = Math.max(-100, Math.min(100, prefs.getInt("equalizer_treble", 0)));
+            JSONObject base = new JSONObject(prefs.getString("equalizer_levels", "{}"));
+            short[] range = musicEqualizer.getBandLevelRange();
+            short count = musicEqualizer.getNumberOfBands();
+            for (short band = 0; band < count; band++) {
+                int hz = musicEqualizer.getCenterFreq(band) / 1000;
+                int offset = hz <= 250 ? Math.round(bass * 6f)
+                    : hz >= 4000 ? Math.round(treble * 6f) : 0;
+                int baseline = base.optInt(String.valueOf(band), 0);
+                short effective = (short)Math.max(range[0], Math.min(range[1], baseline + offset));
+                musicEqualizer.setBandLevel(band, effective);
+            }
+        } catch (Exception error) {
+            setMusicStatus("Não foi possível aplicar os ajustes de graves e agudos.");
+        }
+    }
+
+    private void setEqualizerTone(String key, int value) {
+        int safe = Math.max(-100, Math.min(100, value));
+        getSharedPreferences("soundify_music", MODE_PRIVATE).edit().putInt(key, safe).apply();
+        applyEqualizerToneControls();
+        if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE)
+            buildEqualizerModule();
     }
 
     private void applyEqualizerPreset(String preset) {
@@ -2412,6 +2444,7 @@ public class FloatingPlayerService extends Service {
             }
             prefs.edit().putString("equalizer_levels", saved.toString())
                 .putString("equalizer_preset", preset).apply();
+            applyEqualizerToneControls();
             setMusicStatus("Equalização aplicada: " + preset + ".");
             if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
                 buildEqualizerModule();
@@ -2452,6 +2485,20 @@ public class FloatingPlayerService extends Service {
         TextView info = text("Processamento aplicado à sessão de áudio atual • " + bandCount + " bandas disponíveis no dispositivo",
             10, Color.rgb(160, 180, 205), false);
         playerModuleScreen.addView(info);
+        SharedPreferences equalizerPrefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+        TextView toneHeading = text("AJUSTE DE GRAVES E AGUDOS", 12, Color.WHITE, true);
+        playerModuleScreen.addView(toneHeading, new LinearLayout.LayoutParams(-1, dp(30)));
+        addEqualizerToneSlider("Graves", "equalizer_bass",
+            equalizerPrefs.getInt("equalizer_bass", 0));
+        addEqualizerToneSlider("Agudos", "equalizer_treble",
+            equalizerPrefs.getInt("equalizer_treble", 0));
+        Button resetTones = button("Zerar graves e agudos");
+        playerModuleScreen.addView(resetTones, new LinearLayout.LayoutParams(-1, dp(38)));
+        resetTones.setOnClickListener(v -> {
+            equalizerPrefs.edit().putInt("equalizer_bass", 0).putInt("equalizer_treble", 0).apply();
+            applyEqualizerToneControls();
+            buildEqualizerModule();
+        });
         Button presets = button("Escolher perfil de equalização");
         LinearLayout.LayoutParams presetParams = new LinearLayout.LayoutParams(-1, dp(42));
         presetParams.topMargin = dp(8);
@@ -2489,6 +2536,31 @@ public class FloatingPlayerService extends Service {
             });
             playerModuleScreen.addView(row);
         }
+    }
+
+    private void addEqualizerToneSlider(String label, String preferenceKey, int savedValue) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        TextView caption = text(label + ": " + (savedValue > 0 ? "+" : "") + savedValue + "%",
+            11, Color.rgb(103, 232, 249), true);
+        row.addView(caption, new LinearLayout.LayoutParams(-1, dp(22)));
+        SeekBar control = new SeekBar(this);
+        control.setMax(200);
+        control.setProgress(Math.max(0, Math.min(200, savedValue + 100)));
+        row.addView(control, new LinearLayout.LayoutParams(-1, dp(34)));
+        control.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                int value = progress - 100;
+                caption.setText(label + ": " + (value > 0 ? "+" : "") + value + "%");
+                getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
+                    .putInt(preferenceKey, value).apply();
+                applyEqualizerToneControls();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        playerModuleScreen.addView(row);
     }
 
     private void buildLyricsModule() {
@@ -3922,7 +3994,11 @@ public class FloatingPlayerService extends Service {
         lastDynamicThemeUri = uri;
         JSONObject metadata = metadataFor(uri);
         String path = metadata.optString("coverPath", "");
-        if (path.isEmpty()) return;
+        if (path.isEmpty() || !new File(path).isFile()) {
+            prefs.edit().remove("player_theme_dynamic_accent_color").apply();
+            applyPlayerTheme();
+            return;
+        }
         Bitmap bitmap = null;
         try {
             BitmapFactory.Options options = new BitmapFactory.Options();
