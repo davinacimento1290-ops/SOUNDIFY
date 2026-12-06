@@ -158,6 +158,8 @@ public class FloatingPlayerService extends Service {
     private int repeatMode = 0; // 0=desligado, 1=fila, 2=faixa
     private int currentMusicIndex = -1;
     private final ArrayList<JSONObject> playbackHistory = new ArrayList<>();
+    private long lastListeningCheckpointElapsedMs = 0L;
+    private String statsCurrentTrackUri = null;
     private long sleepTimerDeadline = 0L;
     private long pendingResumePosition = 0L;
     private boolean resumeAfterPrepare = true;
@@ -198,6 +200,7 @@ public class FloatingPlayerService extends Service {
     private final Runnable playbackCheckpoint = new Runnable() {
         @Override public void run() {
             if (musicPlayer != null) {
+                accountListeningTime();
                 persistPlaybackSession();
                 if (!serviceDestroyed) journalExecutor.execute(() -> {
                     try { MusicStateJournal.save(FloatingPlayerService.this,
@@ -583,9 +586,13 @@ public class FloatingPlayerService extends Service {
             new String[]{"Equalizador", "Letras", "Visualizador"},
             new String[]{"equalizer", "lyrics", "visualizer"});
         addPlayerModuleRow(playerHome,
-            new String[]{"◷", "◴", "⚙"},
-            new String[]{"Histórico", "Temporizador", "Configurações"},
-            new String[]{"history", "timer", "settings"});
+            new String[]{"◷", "▥", "◴"},
+            new String[]{"Histórico", "Estatísticas", "Temporizador"},
+            new String[]{"history", "statistics", "timer"});
+        addPlayerModuleRow(playerHome,
+            new String[]{"⚙"},
+            new String[]{"Configurações"},
+            new String[]{"settings"});
         addPlayerModuleRow(playerHome,
             new String[]{"🛡"},
             new String[]{"Proteção local"},
@@ -948,6 +955,12 @@ public class FloatingPlayerService extends Service {
             animateScreenIn(playerModuleScreen);
             return;
         }
+        if ("statistics".equals(module)) {
+            buildStatisticsModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+            return;
+        }
         if ("timer".equals(module)) {
             buildSleepTimerModule();
             playerModuleScreen.setVisibility(View.VISIBLE);
@@ -1212,7 +1225,7 @@ public class FloatingPlayerService extends Service {
         scanExistingTracksForEmbeddedLyrics();
     }
 
-    private void persistMusicPlaylist() {
+    private boolean persistMusicPlaylist() {
         JSONArray saved = new JSONArray();
         for (String uri : musicUris) saved.put(uri);
         JSONObject metadata = new JSONObject();
@@ -1253,15 +1266,20 @@ public class FloatingPlayerService extends Service {
             .putString("history", new JSONArray(playbackHistory).toString())
             .putString("playback_queue", new JSONArray(playbackQueue).toString()).commit();
         if (committedState && !serviceDestroyed) {
-            journalExecutor.execute(() -> {
-                try { MusicStateJournal.save(this, statePreferences); }
-                catch (Exception error) { android.util.Log.e("SOUNDIFY_VAULT", "Falha ao atualizar diário local", error); }
-            });
+            try {
+                journalExecutor.execute(() -> {
+                    try { MusicStateJournal.save(this, statePreferences); }
+                    catch (Exception error) { android.util.Log.e("SOUNDIFY_VAULT", "Falha ao atualizar diário local", error); }
+                });
+            } catch (RuntimeException error) {
+                android.util.Log.e("SOUNDIFY_VAULT", "Diário local indisponível; preferências principais já foram gravadas.", error);
+            }
         }
+        return committedState;
     }
 
-    private void persistMusicCollections() {
-        persistMusicPlaylist();
+    private boolean persistMusicCollections() {
+        return persistMusicPlaylist();
     }
 
 
@@ -2153,24 +2171,57 @@ public class FloatingPlayerService extends Service {
     }
 
     private void createMusicPlaylist() {
+        if (musicPlaylists.size() >= 100) {
+            setMusicStatus("Limite de 100 playlists atingido.");
+            return;
+        }
         EditText input = new EditText(this);
         input.setSingleLine(true);
+        input.setMaxLines(1);
         input.setHint("Nome da playlist");
-        new AlertDialog.Builder(this).setTitle("Criar playlist").setView(input)
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Criar", (dialog, which) -> {
-                String name = input.getText().toString().trim();
-                if (name.isEmpty() || musicPlaylists.containsKey(name)) {
-                    setMusicStatus("Nome vazio ou já utilizado.");
-                    return;
-                }
-                musicPlaylists.put(name, new ArrayList<>());
-                persistMusicCollections();
-                setMusicStatus("Playlist criada: " + name);
-                if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
-                    buildPlaylistsModule();
-                } else showPlaylistsDialog();
-            }).show();
+        input.setFilters(new android.text.InputFilter[]{
+            new android.text.InputFilter.LengthFilter(40)
+        });
+        try {
+            new AlertDialog.Builder(this).setTitle("Criar playlist").setView(input)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Criar", (dialog, which) -> {
+                    try {
+                        String name = input.getText() == null ? "" : input.getText().toString().trim();
+                        if (name.isEmpty()) {
+                            setMusicStatus("Digite um nome para a playlist.");
+                            return;
+                        }
+                        for (String existing : musicPlaylists.keySet()) {
+                            if (existing.equalsIgnoreCase(name)) {
+                                setMusicStatus("Já existe uma playlist com esse nome.");
+                                return;
+                            }
+                        }
+                        musicPlaylists.put(name, new ArrayList<>());
+                        if (!persistMusicCollections()) {
+                            musicPlaylists.remove(name);
+                            setMusicStatus("Não foi possível salvar a playlist. Nenhuma alteração foi mantida.");
+                            return;
+                        }
+                        setMusicStatus("Playlist criada: " + name);
+                        if (playerModuleScreen != null
+                                && playerModuleScreen.getVisibility() == View.VISIBLE) {
+                            buildPlaylistsModule();
+                        } else if (panelOpen && playerLibraryScreen != null
+                                && playerLibraryScreen.getVisibility() == View.VISIBLE) {
+                            // Não empilha um segundo diálogo sobre o seletor de criação.
+                            renderMusicPlaylist();
+                        }
+                    } catch (RuntimeException error) {
+                        android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao criar playlist.", error);
+                        setMusicStatus("Não foi possível criar a playlist. Seus dados anteriores foram preservados.");
+                    }
+                }).show();
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_PLAYLIST", "Não foi possível abrir o formulário de playlist.", error);
+            setMusicStatus("O formulário de playlist não pôde ser aberto nesta janela.");
+        }
     }
 
     private void showPlaylistActions(String name) {
@@ -2743,6 +2794,7 @@ public class FloatingPlayerService extends Service {
 
     private void playMusic(int index) {
         if (index < 0 || index >= musicUris.size()) return;
+        accountListeningTime();
         String selectedUri = musicUris.get(index);
         pendingResumePosition = 0L;
         resumeAfterPrepare = true;
@@ -2844,6 +2896,7 @@ public class FloatingPlayerService extends Service {
     }
 
     private void toggleMusicPlayback() {
+        accountListeningTime();
         if (musicPlayer != null) {
             try {
                 SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
@@ -3347,11 +3400,47 @@ public class FloatingPlayerService extends Service {
             } catch (Exception ignored) { }
         }
         while (playbackHistory.size() > 100) playbackHistory.remove(0);
+        SharedPreferences statsPrefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+        try {
+            JSONObject counts = new JSONObject(statsPrefs.getString("play_counts", "{}"));
+            counts.put(uri, counts.optInt(uri, 0) + 1);
+            statsPrefs.edit().putString("play_counts", counts.toString()).apply();
+        } catch (Exception error) {
+            android.util.Log.e("SOUNDIFY_STATS", "Não foi possível atualizar a contagem de reproduções.", error);
+        }
+        statsCurrentTrackUri = uri;
+        lastListeningCheckpointElapsedMs = android.os.SystemClock.elapsedRealtime();
         persistMusicPlaylist();
     }
 
+    private void accountListeningTime() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (lastListeningCheckpointElapsedMs <= 0L) {
+            lastListeningCheckpointElapsedMs = now;
+            return;
+        }
+        long elapsed = Math.max(0L, now - lastListeningCheckpointElapsedMs);
+        lastListeningCheckpointElapsedMs = now;
+        if (elapsed < 250L || statsCurrentTrackUri == null || musicPlayer == null) return;
+        boolean playing;
+        try { playing = musicPlayer.isPlaying(); }
+        catch (Exception error) { playing = false; }
+        if (!playing) return;
+        SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+        try {
+            JSONObject byTrack = new JSONObject(prefs.getString("listening_by_track", "{}"));
+            long trackTotal = Math.max(0L, byTrack.optLong(statsCurrentTrackUri, 0L));
+            byTrack.put(statsCurrentTrackUri, trackTotal + elapsed);
+            long total = Math.max(0L, prefs.getLong("listening_total_ms", 0L));
+            prefs.edit().putLong("listening_total_ms", total + elapsed)
+                .putString("listening_by_track", byTrack.toString()).apply();
+        } catch (Exception error) {
+            android.util.Log.e("SOUNDIFY_STATS", "Falha ao salvar tempo de reprodução.", error);
+        }
+    }
 
     private void buildPlaylistsModule() {
+        if (playerModuleScreen == null) return;
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("MINHAS PLAYLISTS", 15,
@@ -3431,6 +3520,101 @@ public class FloatingPlayerService extends Service {
             list.addView(text("Você ainda não adicionou músicas aos favoritos.",
                 12, Color.rgb(190, 205, 225), false));
         }
+    }
+
+    private void buildStatisticsModule() {
+        if (playerModuleScreen == null) return;
+        playerModuleScreen.removeAllViews();
+        addModuleBackButton();
+        playerModuleScreen.addView(text("ESTATÍSTICAS MUSICAIS", 15,
+            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
+        SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+        long totalMs = Math.max(0L, prefs.getLong("listening_total_ms", 0L));
+        JSONObject counts;
+        JSONObject durations;
+        try { counts = new JSONObject(prefs.getString("play_counts", "{}")); }
+        catch (Exception ignored) { counts = new JSONObject(); }
+        try { durations = new JSONObject(prefs.getString("listening_by_track", "{}")); }
+        catch (Exception ignored) { durations = new JSONObject(); }
+
+        int totalPlays = 0;
+        java.util.Iterator<String> countKeys = counts.keys();
+        while (countKeys.hasNext()) totalPlays += Math.max(0, counts.optInt(countKeys.next(), 0));
+        addStatisticCard("TEMPO TOTAL OUVINDO", formatLongDuration(totalMs));
+        addStatisticCard("REPRODUÇÕES REGISTRADAS", String.valueOf(totalPlays));
+        addStatisticCard("MÚSICAS NA BIBLIOTECA", String.valueOf(musicUris.size()));
+        addStatisticCard("MÚSICAS FAVORITAS", String.valueOf(favoriteMusicUris.size()));
+
+        TextView topHeading = text("MAIS REPRODUZIDAS", 13, Color.rgb(103, 232, 249), true);
+        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, dp(34));
+        headingParams.topMargin = dp(10);
+        playerModuleScreen.addView(topHeading, headingParams);
+        ArrayList<String> ranked = new ArrayList<>();
+        countKeys = counts.keys();
+        while (countKeys.hasNext()) ranked.add(countKeys.next());
+        Collections.sort(ranked, (left, right) ->
+            Integer.compare(counts.optInt(right, 0), counts.optInt(left, 0)));
+        int shown = 0;
+        for (String uri : ranked) {
+            if (!musicUris.contains(uri)) continue;
+            int plays = Math.max(0, counts.optInt(uri, 0));
+            TextView item = text((shown + 1) + ". " + trackTitle(uri) + "  •  " + plays
+                + " reprodução(ões)  •  " + formatLongDuration(Math.max(0L, durations.optLong(uri, 0L))),
+                11, Color.WHITE, false);
+            item.setPadding(dp(8), dp(8), dp(8), dp(8));
+            playerModuleScreen.addView(item, new LinearLayout.LayoutParams(-1, -2));
+            shown++;
+            if (shown >= 10) break;
+        }
+        if (shown == 0) {
+            playerModuleScreen.addView(text("As estatísticas aparecerão conforme você ouvir suas músicas.",
+                12, Color.rgb(190, 205, 225), false));
+        }
+        TextView artistHeading = text("ARTISTAS", 13, Color.rgb(103, 232, 249), true);
+        LinearLayout.LayoutParams artistParams = new LinearLayout.LayoutParams(-1, dp(34));
+        artistParams.topMargin = dp(10);
+        playerModuleScreen.addView(artistHeading, artistParams);
+        HashMap<String, Integer> artistCounts = new HashMap<>();
+        for (String uri : musicUris) {
+            JSONObject metadata = metadataFor(uri);
+            String artist = metadata.optString("artist", "Artista desconhecido").trim();
+            if (artist.isEmpty()) artist = "Artista desconhecido";
+            artistCounts.put(artist, artistCounts.containsKey(artist) ? artistCounts.get(artist) + 1 : 1);
+        }
+        ArrayList<String> artists = new ArrayList<>(artistCounts.keySet());
+        Collections.sort(artists, (a, b) -> Integer.compare(artistCounts.get(b), artistCounts.get(a)));
+        int artistLimit = Math.min(8, artists.size());
+        for (int i = 0; i < artistLimit; i++) {
+            String artist = artists.get(i);
+            playerModuleScreen.addView(text(artist + "  •  " + artistCounts.get(artist) + " faixa(s)",
+                11, Color.WHITE, false), new LinearLayout.LayoutParams(-1, dp(28)));
+        }
+        if (artists.isEmpty()) playerModuleScreen.addView(text("Nenhum artista identificado nos metadados.",
+            11, Color.rgb(190, 205, 225), false));
+    }
+
+    private void addStatisticCard(String label, String value) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(8), dp(12), dp(8));
+        card.setBackground(background(Color.rgb(12, 28, 47), Color.rgb(39, 91, 128), 12));
+        TextView caption = text(label, 9, Color.rgb(145, 185, 215), true);
+        TextView amount = text(value, 17, Color.WHITE, true);
+        card.addView(caption, new LinearLayout.LayoutParams(-1, dp(18)));
+        card.addView(amount, new LinearLayout.LayoutParams(-1, dp(26)));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(6);
+        playerModuleScreen.addView(card, params);
+    }
+
+    private String formatLongDuration(long milliseconds) {
+        long seconds = Math.max(0L, milliseconds / 1000L);
+        long hours = seconds / 3600L;
+        long minutes = (seconds % 3600L) / 60L;
+        long remainder = seconds % 60L;
+        return hours > 0L
+            ? String.format(Locale.getDefault(), "%dh %02dm", hours, minutes)
+            : String.format(Locale.getDefault(), "%dm %02ds", minutes, remainder);
     }
 
     private void buildHistoryModule() {
@@ -4408,6 +4592,7 @@ public class FloatingPlayerService extends Service {
             try { windowManager.removeView(bubble); } catch (Exception ignored) { }
             bubble = null;
         }
+        accountListeningTime();
         persistPlaybackSession();
         try {
             journalExecutor.execute(() -> {
