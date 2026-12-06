@@ -3622,8 +3622,8 @@ public class FloatingPlayerService extends Service {
         long minutes = (seconds % 3600L) / 60L;
         long remainder = seconds % 60L;
         return hours > 0L
-            ? String.format(Locale.getDefault(), "%dh %02dm", hours, minutes)
-            : String.format(Locale.getDefault(), "%dm %02ds", minutes, remainder);
+            ? String.format(java.util.Locale.getDefault(), "%dh %02dm", hours, minutes)
+            : String.format(java.util.Locale.getDefault(), "%dm %02ds", minutes, remainder);
     }
 
     private void buildHistoryModule() {
