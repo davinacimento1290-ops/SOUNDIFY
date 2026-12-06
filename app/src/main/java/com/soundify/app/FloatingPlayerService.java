@@ -2709,8 +2709,23 @@ public class FloatingPlayerService extends Service {
                 }
                 @Override public void onEnded() {
                     if (musicPlayer != engine || currentMusicIndex != index || crossfadePlayer != null) return;
-                    if (repeatMode == 2) playMusic(currentMusicIndex);
-                    else playNextMusic();
+                    if (repeatMode == 2) {
+                        // Rewind the existing Media3 instance instead of destroying and
+                        // recreating the player at STATE_ENDED. This keeps repeat-one
+                        // reliable and preserves the active audio session/effects.
+                        try {
+                            musicPlayer.seekTo(0L);
+                            musicPlayer.play();
+                            startLyricsSynchronization();
+                            updateMusicControls("Repetindo: " + trackTitle(selectedTrackUri));
+                            updateForegroundMusicNotification();
+                            persistPlaybackSession();
+                        } catch (Exception error) {
+                            setMusicStatus("Não foi possível repetir esta faixa: " + error.getMessage());
+                        }
+                    } else {
+                        playNextMusic();
+                    }
                 }
                 @Override public void onError(String message) {
                     if (musicPlayer != engine || currentMusicIndex != index) return;
