@@ -4315,6 +4315,13 @@ public class FloatingPlayerService extends Service {
     @Override public void onDestroy() {
         serviceDestroyed = true;
         closePanel();
+        if (compactLyricsOverlay != null) {
+            try { windowManager.removeView(compactLyricsOverlay); } catch (Exception ignored) { }
+            compactLyricsOverlay = null;
+            compactLyricsText = null;
+            compactLyricsTitle = null;
+            compactLyricsMode = false;
+        }
         if (bubble != null) {
             try { windowManager.removeView(bubble); } catch (Exception ignored) { }
             bubble = null;
