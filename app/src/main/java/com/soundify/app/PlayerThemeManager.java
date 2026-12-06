@@ -46,11 +46,14 @@ final class PlayerThemeManager {
         boolean light = "light".equals(mode) || ("system".equals(mode) && systemLight);
         int accentIndex = Math.max(0, Math.min(ACCENTS.length - 1,
             preferences.getInt("player_theme_accent", 0)));
+        int accent = preferences.getBoolean("player_theme_dynamic_color", false)
+            ? preferences.getInt("player_theme_dynamic_accent_color", ACCENTS[accentIndex])
+            : ACCENTS[accentIndex];
         return light
             ? new Palette(Color.rgb(242, 246, 252), Color.WHITE, Color.rgb(18, 29, 45),
-                Color.rgb(91, 107, 128), ACCENTS[accentIndex])
+                Color.rgb(91, 107, 128), accent)
             : new Palette(Color.rgb(7, 13, 25), Color.rgb(14, 27, 45), Color.WHITE,
-                Color.rgb(160, 180, 205), ACCENTS[accentIndex]);
+                Color.rgb(160, 180, 205), accent);
     }
 
     static void apply(Context context, SharedPreferences preferences, View... roots) {
