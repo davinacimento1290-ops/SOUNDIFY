@@ -99,6 +99,11 @@ public class FloatingPlayerService extends Service {
     private WindowManager windowManager;
     private TextView bubble;
     private View compactLyricsOverlay;
+    private View miniPlayerOverlay;
+    private TextView miniPlayerTrack;
+    private TextView miniPlayerPlayback;
+    private TextView miniPlayerTime;
+    private WindowManager.LayoutParams miniPlayerParams;
     private TextView compactLyricsText;
     private TextView compactLyricsTitle;
     private boolean compactLyricsMode = false;
@@ -201,6 +206,7 @@ public class FloatingPlayerService extends Service {
         @Override public void run() {
             if (musicPlayer != null) {
                 accountListeningTime();
+                updateMiniPlayerOverlay();
                 persistPlaybackSession();
                 if (!serviceDestroyed) journalExecutor.execute(() -> {
                     try { MusicStateJournal.save(FloatingPlayerService.this,
@@ -448,6 +454,7 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showBubble() {
+        removeMiniPlayerOverlay();
         if (compactLyricsOverlay != null) {
             try { windowManager.removeView(compactLyricsOverlay); } catch (Exception ignored) { }
             compactLyricsOverlay = null;
@@ -2766,6 +2773,7 @@ public class FloatingPlayerService extends Service {
     }
 
     private void updateMusicControls(String message) {
+        updateMiniPlayerOverlay();
         if (message != null) setMusicStatus(message);
         if (musicPlayButton != null) {
             musicPlayButton.setText(musicPlayer != null && musicPlayer.isPlaying() ? "Ⅱ  Pausar" : "▶  Reproduzir");
@@ -3266,6 +3274,7 @@ public class FloatingPlayerService extends Service {
     }
 
     private void updatePlaybackProgressNow() {
+        updateMiniPlayerOverlay();
         if (musicPlayer == null || musicSeekBar == null || playbackTimeText == null) return;
         try {
             int duration = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, musicPlayer.getDuration()));
@@ -4093,6 +4102,12 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.addView(themeHeading, new LinearLayout.LayoutParams(-1, dp(24)));
         addPlayerThemeControls(prefsForTheme());
 
+        Button gamerMiniPlayer = button("Ativar mini-player gamer compacto");
+        playerModuleScreen.addView(gamerMiniPlayer, new LinearLayout.LayoutParams(-1, dp(42)));
+        gamerMiniPlayer.setOnClickListener(v -> showCompactMiniPlayerOverlay());
+        Button compactLyrics = button("Mostrar letras sincronizadas compactas");
+        playerModuleScreen.addView(compactLyrics, new LinearLayout.LayoutParams(-1, dp(42)));
+        compactLyrics.setOnClickListener(v -> showCompactLyricsOverlay());
 
         CheckBox resume = new CheckBox(this);
         resume.setText("Retomar a última faixa quando o serviço voltar");
@@ -4222,9 +4237,170 @@ public class FloatingPlayerService extends Service {
 
     private void updateCompactLyricsTitle(String title) {
         if (compactLyricsTitle != null) compactLyricsTitle.setText("♫  " + title + "  ·  tocar para voltar");
+        updateMiniPlayerOverlay();
+    }
+
+    private void removeMiniPlayerOverlay() {
+        if (miniPlayerOverlay != null) {
+            try { windowManager.removeView(miniPlayerOverlay); } catch (Exception ignored) { }
+            miniPlayerOverlay = null;
+        }
+        miniPlayerTrack = null;
+        miniPlayerPlayback = null;
+        miniPlayerTime = null;
+        miniPlayerParams = null;
+    }
+
+    private void showCompactMiniPlayerOverlay() {
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            setMusicStatus("Permita sobreposição para usar o mini-player sobre outros aplicativos.");
+            return;
+        }
+        if (currentMusicIndex < 0 || currentMusicIndex >= musicUris.size()) {
+            setMusicStatus("Reproduza uma música antes de ativar o mini-player gamer.");
+            return;
+        }
+        if (miniPlayerOverlay != null) return;
+        if (panelOpen) closePanel();
+        if (bubble != null) {
+            try { windowManager.removeView(bubble); } catch (Exception ignored) { }
+            bubble = null;
+        }
+        if (compactLyricsOverlay != null) {
+            try { windowManager.removeView(compactLyricsOverlay); } catch (Exception ignored) { }
+            compactLyricsOverlay = null;
+            compactLyricsText = null;
+            compactLyricsTitle = null;
+            compactLyricsMode = false;
+        }
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(10), dp(7), dp(10), dp(7));
+        root.setBackground(background(Color.argb(242, 7, 13, 25), Color.rgb(56, 189, 248), 15));
+        root.setElevation(dp(12));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        miniPlayerTrack = text(trackTitle(musicUris.get(currentMusicIndex)), 11, Color.WHITE, true);
+        miniPlayerTrack.setSingleLine(true);
+        miniPlayerTrack.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(miniPlayerTrack, new LinearLayout.LayoutParams(0, dp(25), 1));
+        Button close = button("×");
+        close.setMinWidth(dp(34));
+        close.setPadding(0, 0, 0, 0);
+        top.addView(close, new LinearLayout.LayoutParams(dp(34), dp(30)));
+        close.setOnClickListener(v -> {
+            removeMiniPlayerOverlay();
+            showBubble();
+        });
+        root.addView(top);
+
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        Button previous = button("◀");
+        previous.setMinWidth(dp(48));
+        Button play = button("Ⅱ");
+        play.setMinWidth(dp(58));
+        Button next = button("▶|");
+        next.setMinWidth(dp(48));
+        Button lyrics = button("LETRAS");
+        lyrics.setTextSize(10);
+        controls.addView(previous, new LinearLayout.LayoutParams(0, dp(38), 1));
+        controls.addView(play, new LinearLayout.LayoutParams(0, dp(38), 1.2f));
+        controls.addView(next, new LinearLayout.LayoutParams(0, dp(38), 1));
+        controls.addView(lyrics, new LinearLayout.LayoutParams(0, dp(38), 1.2f));
+        previous.setOnClickListener(v -> playPreviousMusic());
+        play.setOnClickListener(v -> toggleMusicPlayback());
+        next.setOnClickListener(v -> playNextMusic());
+        lyrics.setOnClickListener(v -> showCompactLyricsOverlay());
+        root.addView(controls);
+
+        miniPlayerPlayback = text("SOUNDIFY  •  MINI-PLAYER GAMER", 9,
+            Color.rgb(103, 232, 249), true);
+        miniPlayerPlayback.setGravity(Gravity.CENTER_VERTICAL);
+        miniPlayerTime = text("00:00 / 00:00", 9, Color.rgb(180, 195, 215), false);
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.addView(miniPlayerPlayback, new LinearLayout.LayoutParams(0, dp(18), 1));
+        footer.addView(miniPlayerTime, new LinearLayout.LayoutParams(-2, dp(18)));
+        root.addView(footer);
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            Math.min(dp(310), getResources().getDisplayMetrics().widthPixels - dp(20)), dp(94),
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        params.y = dp(42);
+        miniPlayerParams = params;
+        miniPlayerOverlay = root;
+        View.OnTouchListener drag = new View.OnTouchListener() {
+            private float downX, downY;
+            private int originX, originY;
+            private boolean moved;
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                if (miniPlayerParams == null || miniPlayerOverlay == null) return false;
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    downX = event.getRawX();
+                    downY = event.getRawY();
+                    originX = miniPlayerParams.x;
+                    originY = miniPlayerParams.y;
+                    moved = false;
+                    return true;
+                }
+                if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                    int dx = (int) (event.getRawX() - downX);
+                    int dy = (int) (event.getRawY() - downY);
+                    if (Math.abs(dx) > dp(3) || Math.abs(dy) > dp(3)) moved = true;
+                    miniPlayerParams.x = originX + dx;
+                    miniPlayerParams.y = Math.max(dp(8), originY + dy);
+                    try { windowManager.updateViewLayout(miniPlayerOverlay, miniPlayerParams); }
+                    catch (Exception ignored) { }
+                    return true;
+                }
+                return event.getAction() == MotionEvent.ACTION_UP;
+            }
+        };
+        miniPlayerTrack.setOnTouchListener(drag);
+        miniPlayerTrack.setOnClickListener(v -> {
+            removeMiniPlayerOverlay();
+            showBubble();
+            openPanel();
+        });
+        try {
+            windowManager.addView(root, params);
+            updateMiniPlayerOverlay();
+        } catch (Exception error) {
+            removeMiniPlayerOverlay();
+            setMusicStatus("Não foi possível abrir o mini-player: " + error.getMessage());
+            showBubble();
+        }
+    }
+
+    private void updateMiniPlayerOverlay() {
+        if (miniPlayerOverlay == null) return;
+        if (miniPlayerTrack != null && currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
+            miniPlayerTrack.setText(trackTitle(musicUris.get(currentMusicIndex)));
+        }
+        boolean playing = false;
+        long position = 0L;
+        long duration = 0L;
+        try {
+            if (musicPlayer != null) {
+                playing = musicPlayer.isPlaying();
+                position = Math.max(0L, musicPlayer.getCurrentPosition());
+                duration = Math.max(0L, musicPlayer.getDuration());
+            }
+        } catch (Exception ignored) { }
+        if (miniPlayerPlayback != null) miniPlayerPlayback.setText(playing ? "TOCANDO AGORA" : "PAUSADO");
+        if (miniPlayerTime != null) miniPlayerTime.setText(formatPlaybackTime(position)
+            + " / " + formatPlaybackTime(duration));
     }
 
     private void showCompactLyricsOverlay() {
+        removeMiniPlayerOverlay();
         if (!android.provider.Settings.canDrawOverlays(this)) {
             setMusicStatus("Permita sobreposição para usar letras compactas sobre outros apps.");
             return;
@@ -4581,6 +4757,7 @@ public class FloatingPlayerService extends Service {
     @Override public void onDestroy() {
         serviceDestroyed = true;
         closePanel();
+        removeMiniPlayerOverlay();
         if (compactLyricsOverlay != null) {
             try { windowManager.removeView(compactLyricsOverlay); } catch (Exception ignored) { }
             compactLyricsOverlay = null;
