@@ -3561,8 +3561,10 @@ public class FloatingPlayerService extends Service {
         ArrayList<String> ranked = new ArrayList<>();
         countKeys = counts.keys();
         while (countKeys.hasNext()) ranked.add(countKeys.next());
+        final JSONObject playCountsForRanking = counts;
         Collections.sort(ranked, (left, right) ->
-            Integer.compare(counts.optInt(right, 0), counts.optInt(left, 0)));
+            Integer.compare(playCountsForRanking.optInt(right, 0),
+                playCountsForRanking.optInt(left, 0)));
         int shown = 0;
         for (String uri : ranked) {
             if (!musicUris.contains(uri)) continue;
