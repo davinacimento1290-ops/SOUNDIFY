@@ -646,7 +646,7 @@ public class FloatingPlayerService extends Service {
         collectionActions.addView(favoritesButton, new LinearLayout.LayoutParams(0, dp(42), 1));
         collectionActions.addView(queueButton, new LinearLayout.LayoutParams(0, dp(42), 1));
         playerLibraryScreen.addView(collectionActions);
-        playlistsButton.setOnClickListener(v -> showPlaylistsDialog());
+        playlistsButton.setOnClickListener(v -> openPlayerModule("playlists", "Playlists"));
         favoritesButton.setOnClickListener(v -> playFavorites());
         queueButton.setOnClickListener(v -> showPlaybackQueueDialog());
 
@@ -3548,6 +3548,71 @@ public class FloatingPlayerService extends Service {
         }
     }
 
+    private void showPlaylistCreatorInline() {
+        if (playerModuleScreen == null) return;
+        // O formulário fica dentro do painel flutuante: evita abrir AlertDialog
+        // diretamente a partir do Service, que pode falhar em algumas versões do Android.
+        final LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(10), dp(8), dp(10), dp(8));
+        form.setBackground(background(Color.rgb(12, 28, 46), Color.rgb(45, 105, 145), 12));
+
+        EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setMaxLines(1);
+        nameInput.setTextColor(Color.WHITE);
+        nameInput.setHintTextColor(Color.rgb(145, 165, 190));
+        nameInput.setHint("Nome da playlist");
+        nameInput.setFilters(new android.text.InputFilter[]{
+            new android.text.InputFilter.LengthFilter(40)
+        });
+        form.addView(nameInput, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button save = button("Salvar playlist");
+        Button cancel = button("Cancelar");
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        actionParams.setMargins(dp(3), dp(5), dp(3), 0);
+        actions.addView(save, actionParams);
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        cancelParams.setMargins(dp(3), dp(5), dp(3), 0);
+        actions.addView(cancel, cancelParams);
+        form.addView(actions);
+
+        int insertAt = Math.min(2, playerModuleScreen.getChildCount());
+        playerModuleScreen.addView(form, insertAt,
+            new LinearLayout.LayoutParams(-1, -2));
+        nameInput.requestFocus();
+
+        cancel.setOnClickListener(v -> playerModuleScreen.removeView(form));
+        save.setOnClickListener(v -> {
+            String name = nameInput.getText() == null ? "" : nameInput.getText().toString().trim();
+            if (name.isEmpty()) {
+                nameInput.setError("Digite um nome");
+                return;
+            }
+            if (musicPlaylists.size() >= 100) {
+                setMusicStatus("Limite de 100 playlists atingido.");
+                return;
+            }
+            for (String existing : musicPlaylists.keySet()) {
+                if (existing != null && existing.equalsIgnoreCase(name)) {
+                    nameInput.setError("Já existe uma playlist com esse nome");
+                    return;
+                }
+            }
+            musicPlaylists.put(name, new ArrayList<>());
+            if (!persistMusicCollections()) {
+                musicPlaylists.remove(name);
+                setMusicStatus("Não foi possível salvar a playlist. Os dados anteriores foram preservados.");
+                return;
+            }
+            setMusicStatus("Playlist criada: " + name);
+            buildPlaylistsModule();
+        });
+    }
+
     private void buildPlaylistsModule() {
         if (playerModuleScreen == null) return;
         playerModuleScreen.removeAllViews();
@@ -3556,7 +3621,7 @@ public class FloatingPlayerService extends Service {
             Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
         Button create = button("＋ Criar playlist");
         playerModuleScreen.addView(create, new LinearLayout.LayoutParams(-1, dp(42)));
-        create.setOnClickListener(v -> createMusicPlaylist());
+        create.setOnClickListener(v -> showPlaylistCreatorInline());
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -3575,7 +3640,7 @@ public class FloatingPlayerService extends Service {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(46));
             p.bottomMargin = dp(5);
             list.addView(item, p);
-            item.setOnClickListener(v -> showPlaylistActions(name));
+            item.setOnClickListener(v -> playMusicPlaylist(name));
         }
     }
 
