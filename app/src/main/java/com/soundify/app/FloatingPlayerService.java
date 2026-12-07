@@ -486,7 +486,7 @@ public class FloatingPlayerService extends Service {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         );
         bubbleParams.gravity = Gravity.TOP | Gravity.START;
@@ -522,6 +522,48 @@ public class FloatingPlayerService extends Service {
         });
         try { windowManager.addView(bubble, bubbleParams); }
         catch (Exception e) { bubble = null; stopSelf(); }
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // A largura/altura podem levar alguns instantes para refletir a nova orientação.
+        handler.postDelayed(this::keepBubbleInsideCurrentDisplay, 180L);
+        handler.postDelayed(this::keepBubbleInsideCurrentDisplay, 650L);
+    }
+
+    private void keepBubbleInsideCurrentDisplay() {
+        if (serviceDestroyed || bubble == null || bubbleParams == null || windowManager == null) return;
+        android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.view.WindowMetrics windowMetrics = windowManager.getCurrentWindowMetrics();
+                android.graphics.Rect bounds = windowMetrics.getBounds();
+                metrics.widthPixels = bounds.width();
+                metrics.heightPixels = bounds.height();
+                metrics.density = getResources().getDisplayMetrics().density;
+                metrics.scaledDensity = getResources().getDisplayMetrics().scaledDensity;
+                metrics.xdpi = getResources().getDisplayMetrics().xdpi;
+                metrics.ydpi = getResources().getDisplayMetrics().ydpi;
+            } else {
+                windowManager.getDefaultDisplay().getMetrics(metrics);
+            }
+            int maxX = Math.max(dp(8), metrics.widthPixels - dp(66));
+            int maxY = Math.max(dp(24), metrics.heightPixels - dp(90));
+            int safeX = Math.max(dp(8), Math.min(maxX, bubbleParams.x));
+            int safeY = Math.max(dp(24), Math.min(maxY, bubbleParams.y));
+            if (safeX != bubbleParams.x || safeY != bubbleParams.y) {
+                bubbleParams.x = safeX;
+                bubbleParams.y = safeY;
+                windowManager.updateViewLayout(bubble, bubbleParams);
+            }
+            getSharedPreferences("SOUNDIFY_ui", MODE_PRIVATE).edit()
+                .putInt("bubble_x", bubbleParams.x)
+                .putInt("bubble_y", bubbleParams.y)
+                .apply();
+        } catch (Exception error) {
+            android.util.Log.w("SOUNDIFY_OVERLAY", "Não foi possível reposicionar a bolinha após mudar a orientação", error);
+        }
     }
 
     private void snapBubbleToEdge() {
