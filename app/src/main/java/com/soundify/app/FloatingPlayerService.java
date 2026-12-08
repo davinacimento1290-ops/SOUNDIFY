@@ -183,6 +183,42 @@ public class FloatingPlayerService extends Service {
     private final ExecutorService journalExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
     private volatile boolean serviceDestroyed = false;
+
+    // Recupera a janela caso ela seja removida do WindowManager durante uma troca de app/orientação.
+    // Não tenta contornar bloqueios explícitos de sobreposição aplicados pelo Android ou pelo jogo.
+    private final Runnable overlayRecoveryTask = new Runnable() {
+        @Override public void run() {
+            if (serviceDestroyed) return;
+            try {
+                if (Build.VERSION.SDK_INT >= 23
+                        && !android.provider.Settings.canDrawOverlays(FloatingPlayerService.this)) {
+                    handler.postDelayed(this, 4000L);
+                    return;
+                }
+                // Outros modos de overlay substituem intencionalmente a bolinha.
+                if (panelOpen || miniPlayerOverlay != null || compactLyricsOverlay != null) {
+                    handler.postDelayed(this, 2500L);
+                    return;
+                }
+                if (bubble == null) {
+                    showBubble();
+                } else if (bubble.getParent() == null && bubbleParams != null) {
+                    try {
+                        windowManager.addView(bubble, bubbleParams);
+                        android.util.Log.i("SOUNDIFY_OVERLAY", "Bolinha recuperada após remoção da janela.");
+                    } catch (Exception error) {
+                        android.util.Log.w("SOUNDIFY_OVERLAY", "A janela ainda não pôde ser recuperada.", error);
+                    }
+                }
+                if (bubble != null && bubble.getParent() != null) {
+                    keepBubbleInsideCurrentDisplay();
+                }
+            } catch (Exception error) {
+                android.util.Log.w("SOUNDIFY_OVERLAY", "Falha na verificação de recuperação da bolinha.", error);
+            }
+            handler.postDelayed(this, 2500L);
+        }
+    };
     private final Runnable crossfadeMonitor = new Runnable() {
         @Override public void run() {
             if (musicPlayer == null || !musicPlayer.isPlaying()) return;
@@ -235,6 +271,7 @@ public class FloatingPlayerService extends Service {
         startForeground(NOTIFICATION_ID, buildNotification());
         handler.postDelayed(this::restorePlaybackSession, 700L);
         showBubble();
+        handler.postDelayed(overlayRecoveryTask, 1200L);
     }
 
     @Override
@@ -521,7 +558,10 @@ public class FloatingPlayerService extends Service {
             }
         });
         try { windowManager.addView(bubble, bubbleParams); }
-        catch (Exception e) { bubble = null; stopSelf(); }
+        catch (Exception e) {
+            android.util.Log.e("SOUNDIFY_OVERLAY", "Não foi possível anexar a bolinha; o serviço de áudio continuará ativo e tentará recuperar a janela.", e);
+            bubble = null;
+        }
     }
 
     @Override
@@ -4989,6 +5029,7 @@ public class FloatingPlayerService extends Service {
 
     @Override public void onDestroy() {
         serviceDestroyed = true;
+        handler.removeCallbacks(overlayRecoveryTask);
         closePanel();
         removeMiniPlayerOverlay();
         if (compactLyricsOverlay != null) {
