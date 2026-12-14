@@ -4880,6 +4880,10 @@ public class FloatingPlayerService extends Service {
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Definir cronômetro")
             .setView(minutesInput).setNegativeButton("Cancelar", null)
             .setPositiveButton("Iniciar", null).create();
+        if (dialog.getWindow() != null) dialog.getWindow().setType(
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE);
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String raw = minutesInput.getText() == null ? "" : minutesInput.getText().toString().trim();
             try {
@@ -4921,6 +4925,10 @@ public class FloatingPlayerService extends Service {
         content.addView(normalMode, new LinearLayout.LayoutParams(-1, dp(42)));
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Cronômetro SOUNDIFY")
             .setView(content).setNegativeButton("Fechar", null).create();
+        if (dialog.getWindow() != null) dialog.getWindow().setType(
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE);
         startPause.setOnClickListener(v -> {
             if (countdownDeadlineWallMs > 0L) pauseCountdownTimer(); else startCountdownTimer();
             value.setText(formatCountdown(countdownDeadlineWallMs > 0L
