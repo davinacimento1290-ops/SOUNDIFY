@@ -526,7 +526,7 @@ public class FloatingPlayerService extends Service {
         compactLyricsMode = false;
         if (bubble != null || !android.provider.Settings.canDrawOverlays(this)) return;
         bubble = new TextView(this);
-        bubble.setText("M\\n--:--");
+        bubble.setText("M\n--:--");
         bubble.setTextColor(Color.rgb(103, 232, 249));
         bubble.setTextSize(13);
         bubble.setGravity(Gravity.CENTER);
@@ -4752,7 +4752,7 @@ public class FloatingPlayerService extends Service {
             : countdownRemainingMs;
         String value = formatCountdown(remaining);
         if (countdownOverlayTime != null) countdownOverlayTime.setText(value);
-        if (bubble != null) bubble.setText("M\\n" + (remaining > 0L ? value : "TIMER"));
+        if (bubble != null) bubble.setText("M\n" + (remaining > 0L ? value : "TIMER"));
     }
 
     private void setCountdownDuration(long durationMs) {
