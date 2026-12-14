@@ -4905,7 +4905,7 @@ public class FloatingPlayerService extends Service {
         reset.setOnClickListener(v -> resetCountdownTimer());
         adjust.setOnClickListener(v -> showCountdownDurationDialog());
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-            Math.min(dp(270), getResources().getDisplayMetrics().widthPixels - dp(20)), dp(124),
+            Math.min(dp(270), getResources().getDisplayMetrics().widthPixels - dp(20)), dp(136),
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
