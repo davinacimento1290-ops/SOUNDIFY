@@ -174,6 +174,7 @@ public class FloatingPlayerService extends Service {
     private TextView countdownOverlayTime;
     private WindowManager.LayoutParams countdownOverlayParams;
     private boolean countdownOverlayVisible = false;
+    private boolean countdownBubbleMode = false;
     private long pendingResumePosition = 0L;
     private boolean resumeAfterPrepare = true;
     private boolean visualizerPermissionGranted = false;
@@ -526,7 +527,10 @@ public class FloatingPlayerService extends Service {
         compactLyricsMode = false;
         if (bubble != null || !android.provider.Settings.canDrawOverlays(this)) return;
         bubble = new TextView(this);
-        bubble.setText("M\n--:--");
+        countdownBubbleMode = getSharedPreferences("soundify_music", MODE_PRIVATE)
+            .getBoolean("countdown_bubble_mode", false);
+        bubble.setText(countdownBubbleMode ? formatCountdown(countdownDeadlineWallMs > 0L
+            ? countdownDeadlineWallMs - System.currentTimeMillis() : countdownRemainingMs) : "M");
         bubble.setTextColor(Color.rgb(103, 232, 249));
         bubble.setTextSize(13);
         bubble.setGravity(Gravity.CENTER);
@@ -575,8 +579,14 @@ public class FloatingPlayerService extends Service {
                         return true;
                     case MotionEvent.ACTION_UP:
                         if (!moved) {
-                            if (System.currentTimeMillis() - downAt >= 550L) showCountdownTimerControls();
-                            else openPanel();
+                            if (System.currentTimeMillis() - downAt >= 550L || countdownBubbleMode) {
+                                showCountdownTimerControls();
+                            } else {
+                                countdownBubbleMode = true;
+                                getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
+                                    .putBoolean("countdown_bubble_mode", true).apply();
+                                updateCountdownDisplay();
+                            }
                         } else snapBubbleToEdge();
                         return true;
                     default: return true;
@@ -4752,7 +4762,7 @@ public class FloatingPlayerService extends Service {
             : countdownRemainingMs;
         String value = formatCountdown(remaining);
         if (countdownOverlayTime != null) countdownOverlayTime.setText(value);
-        if (bubble != null) bubble.setText("M\n" + (remaining > 0L ? value : "TIMER"));
+        if (bubble != null) bubble.setText(countdownBubbleMode ? value : "M");
     }
 
     private void setCountdownDuration(long durationMs) {
@@ -4837,6 +4847,8 @@ public class FloatingPlayerService extends Service {
         content.addView(actions);
         Button adjust = button("Alterar tempo");
         content.addView(adjust, new LinearLayout.LayoutParams(-1, dp(42)));
+        Button normalMode = button("Voltar à bolinha normal");
+        content.addView(normalMode, new LinearLayout.LayoutParams(-1, dp(42)));
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Cronômetro SOUNDIFY")
             .setView(content).setNegativeButton("Fechar", null).create();
         startPause.setOnClickListener(v -> {
@@ -4846,6 +4858,13 @@ public class FloatingPlayerService extends Service {
         });
         reset.setOnClickListener(v -> { resetCountdownTimer(); dialog.dismiss(); showCountdownTimerControls(); });
         adjust.setOnClickListener(v -> { dialog.dismiss(); showCountdownDurationDialog(); });
+        normalMode.setOnClickListener(v -> {
+            countdownBubbleMode = false;
+            getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
+                .putBoolean("countdown_bubble_mode", false).apply();
+            updateCountdownDisplay();
+            dialog.dismiss();
+        });
         dialog.show();
     }
 
