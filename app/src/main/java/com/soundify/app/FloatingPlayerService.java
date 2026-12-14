@@ -5246,12 +5246,15 @@ public class FloatingPlayerService extends Service {
         } catch (Exception ignored) { }
         JSONArray queue = new JSONArray();
         for (String item : playbackQueue) queue.put(item);
+        JSONArray queueOrder = new JSONArray();
+        for (String item : playbackQueueOrder) queueOrder.put(item);
         android.content.SharedPreferences.Editor edit = prefs.edit()
             .putString("session_uri", uri)
             .putInt("session_position", position)
             .putBoolean("session_playing", playing)
             .putString("session_queue", queue.toString())
-            .putString("playback_queue", queue.toString());
+            .putString("playback_queue", queue.toString())
+            .putString("playback_queue_order", queueOrder.toString());
         if (prefs.getBoolean("save_playback_position", true)) edit.apply();
         else edit.putInt("session_position", 0).apply();
     }
