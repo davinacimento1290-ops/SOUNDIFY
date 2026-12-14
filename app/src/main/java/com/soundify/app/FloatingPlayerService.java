@@ -576,14 +576,7 @@ public class FloatingPlayerService extends Service {
                         return true;
                     case MotionEvent.ACTION_UP:
                         if (!moved) {
-                            if (System.currentTimeMillis() - downAt >= 550L || countdownBubbleMode) {
-                                showCountdownTimerControls();
-                            } else {
-                                countdownBubbleMode = true;
-                                getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
-                                    .putBoolean("countdown_bubble_mode", true).apply();
-                                updateCountdownDisplay();
-                            }
+                            openPanel();
                         } else snapBubbleToEdge();
                         return true;
                     default: return true;
