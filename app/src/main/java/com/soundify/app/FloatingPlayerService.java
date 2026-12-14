@@ -160,6 +160,7 @@ public class FloatingPlayerService extends Service {
     private final HashMap<String, ArrayList<String>> musicPlaylists = new HashMap<>();
     private final LinkedHashSet<String> favoriteMusicUris = new LinkedHashSet<>();
     private final ArrayList<String> playbackQueue = new ArrayList<>();
+    private final ArrayList<String> playbackQueueOrder = new ArrayList<>();
     private boolean shuffleEnabled = false;
     private int repeatMode = 0; // 0=desligado, 1=fila, 2=faixa
     private int currentMusicIndex = -1;
@@ -167,6 +168,12 @@ public class FloatingPlayerService extends Service {
     private long lastListeningCheckpointElapsedMs = 0L;
     private String statsCurrentTrackUri = null;
     private long sleepTimerDeadline = 0L;
+    private long countdownDeadlineWallMs = 0L;
+    private long countdownRemainingMs = 0L;
+    private View countdownOverlay;
+    private TextView countdownOverlayTime;
+    private WindowManager.LayoutParams countdownOverlayParams;
+    private boolean countdownOverlayVisible = false;
     private long pendingResumePosition = 0L;
     private boolean resumeAfterPrepare = true;
     private boolean visualizerPermissionGranted = false;
@@ -240,6 +247,20 @@ public class FloatingPlayerService extends Service {
             } catch (Exception ignored) { }
         }
     };
+    private final Runnable countdownTick = new Runnable() {
+        @Override public void run() {
+            if (countdownDeadlineWallMs > 0L) {
+                countdownRemainingMs = Math.max(0L, countdownDeadlineWallMs - System.currentTimeMillis());
+                if (countdownRemainingMs == 0L) {
+                    countdownDeadlineWallMs = 0L;
+                    persistCountdownTimer();
+                    Toast.makeText(FloatingPlayerService.this, "SOUNDIFY: cronômetro concluído.", Toast.LENGTH_LONG).show();
+                }
+                updateCountdownDisplay();
+                if (countdownDeadlineWallMs > 0L && !serviceDestroyed) handler.postDelayed(this, 250L);
+            } else updateCountdownDisplay();
+        }
+    };
     private final Runnable playbackCheckpoint = new Runnable() {
         @Override public void run() {
             if (musicPlayer != null) {
@@ -268,6 +289,7 @@ public class FloatingPlayerService extends Service {
         registerMusicFeatureReceiver();
         registerAudioBecomingNoisyReceiver();
         restoreSleepTimer();
+        restoreCountdownTimer();
         startForeground(NOTIFICATION_ID, buildNotification());
         handler.postDelayed(this::restorePlaybackSession, 700L);
         showBubble();
@@ -504,9 +526,9 @@ public class FloatingPlayerService extends Service {
         compactLyricsMode = false;
         if (bubble != null || !android.provider.Settings.canDrawOverlays(this)) return;
         bubble = new TextView(this);
-        bubble.setText("M");
+        bubble.setText("M\\n--:--");
         bubble.setTextColor(Color.rgb(103, 232, 249));
-        bubble.setTextSize(21);
+        bubble.setTextSize(13);
         bubble.setGravity(Gravity.CENTER);
         bubble.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         GradientDrawable bg = new GradientDrawable(
@@ -537,11 +559,13 @@ public class FloatingPlayerService extends Service {
             private int startX, startY;
             private float downX, downY;
             private boolean moved;
+            private long downAt;
             @Override public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getAction()) {
                     case MotionEvent.ACTION_DOWN:
                         startX = bubbleParams.x; startY = bubbleParams.y;
                         downX = e.getRawX(); downY = e.getRawY(); moved = false;
+                        downAt = System.currentTimeMillis();
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         int dx = (int)(e.getRawX() - downX), dy = (int)(e.getRawY() - downY);
@@ -550,14 +574,16 @@ public class FloatingPlayerService extends Service {
                         try { windowManager.updateViewLayout(bubble, bubbleParams); } catch (Exception ignored) { }
                         return true;
                     case MotionEvent.ACTION_UP:
-                        if (!moved) openPanel();
-                        else snapBubbleToEdge();
+                        if (!moved) {
+                            if (System.currentTimeMillis() - downAt >= 550L) showCountdownTimerControls();
+                            else openPanel();
+                        } else snapBubbleToEdge();
                         return true;
                     default: return true;
                 }
             }
         });
-        try { windowManager.addView(bubble, bubbleParams); }
+        try { windowManager.addView(bubble, bubbleParams); updateCountdownDisplay(); }
         catch (Exception e) {
             android.util.Log.e("SOUNDIFY_OVERLAY", "Não foi possível anexar a bolinha; o serviço de áudio continuará ativo e tentará recuperar a janela.", e);
             bubble = null;
@@ -836,19 +862,20 @@ public class FloatingPlayerService extends Service {
         playerLibraryScreen.addView(playbackModes);
         shuffleButton.setOnClickListener(v -> {
             shuffleEnabled = !shuffleEnabled;
-            if (shuffleEnabled && currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
-                String currentUri = musicUris.get(currentMusicIndex);
-                if (!playbackQueue.isEmpty() && playbackQueue.contains(currentUri)) {
-                    ArrayList<String> remaining = new ArrayList<>(playbackQueue);
-                    remaining.remove(currentUri);
-                    Collections.shuffle(remaining);
-                    playbackQueue.clear();
-                    playbackQueue.add(currentUri);
-                    playbackQueue.addAll(remaining);
+            if (shuffleEnabled) {
+                if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
+                playbackQueueOrder.clear(); playbackQueueOrder.addAll(playbackQueue);
+                if (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
+                    String currentUri = musicUris.get(currentMusicIndex);
+                    if (playbackQueue.contains(currentUri)) {
+                        ArrayList<String> remaining = new ArrayList<>(playbackQueue);
+                        remaining.remove(currentUri); Collections.shuffle(remaining);
+                        playbackQueue.clear(); playbackQueue.add(currentUri); playbackQueue.addAll(remaining);
+                    }
                 }
-            }
-            shuffleButton.setText(shuffleEnabled ? "⇄  ALEATÓRIO: ON" : "⇄  ALEATÓRIO");
-            persistMusicCollections();
+            } else restoreSequentialQueueOrder();
+            shuffleButton.setText(shuffleEnabled ? "⇄  ALEATÓRIO: ON" : "⇄  ALEATÓRIO: OFF");
+            persistMusicCollections(); persistPlaybackSession();
         });
         repeatButton.setOnClickListener(v -> {
             repeatMode = (repeatMode + 1) % 3;
@@ -1260,6 +1287,11 @@ public class FloatingPlayerService extends Service {
                 if (uri.startsWith("file://")) favoriteMusicUris.add(uri);
             }
             shuffleEnabled = prefs.getBoolean("shuffle", false);
+            JSONArray savedQueueOrder = new JSONArray(prefs.getString("playback_queue_order", "[]"));
+            for (int i = 0; i < savedQueueOrder.length(); i++) {
+                String item = savedQueueOrder.optString(i, "");
+                if (item.startsWith("file://") && !playbackQueueOrder.contains(item)) playbackQueueOrder.add(item);
+            }
             repeatMode = Math.max(0, Math.min(2, prefs.getInt("repeat_mode", 0)));
             musicSortMode = prefs.getString("music_sort_mode", "added");
             if (!"title".equals(musicSortMode) && !"artist".equals(musicSortMode)
@@ -1356,7 +1388,8 @@ public class FloatingPlayerService extends Service {
             .putInt("repeat_mode", repeatMode)
             .putString("music_sort_mode", musicSortMode)
             .putString("history", new JSONArray(playbackHistory).toString())
-            .putString("playback_queue", new JSONArray(playbackQueue).toString()).commit();
+            .putString("playback_queue", new JSONArray(playbackQueue).toString())
+            .putString("playback_queue_order", new JSONArray(playbackQueueOrder).toString()).commit();
         if (committedState && !serviceDestroyed) {
             try {
                 journalExecutor.execute(() -> {
@@ -2356,6 +2389,7 @@ public class FloatingPlayerService extends Service {
         if (tracks == null) return;
         playbackQueue.clear();
         for (String uri : tracks) if (musicUris.contains(uri)) playbackQueue.add(uri);
+        playbackQueueOrder.clear(); playbackQueueOrder.addAll(playbackQueue);
         if (shuffleEnabled) Collections.shuffle(playbackQueue);
         if (playbackQueue.isEmpty()) {
             setMusicStatus("Esta playlist ainda não tem músicas disponíveis.");
@@ -2481,6 +2515,7 @@ public class FloatingPlayerService extends Service {
     private void playFavorites() {
         playbackQueue.clear();
         for (String uri : favoriteMusicUris) if (musicUris.contains(uri)) playbackQueue.add(uri);
+        playbackQueueOrder.clear(); playbackQueueOrder.addAll(playbackQueue);
         if (shuffleEnabled) Collections.shuffle(playbackQueue);
         if (playbackQueue.isEmpty()) {
             setMusicStatus("Você ainda não adicionou favoritos.");
@@ -2998,17 +3033,9 @@ public class FloatingPlayerService extends Service {
         String selectedUri = musicUris.get(index);
         pendingResumePosition = 0L;
         resumeAfterPrepare = true;
-        if (playbackQueue.isEmpty()) {
-            playbackQueue.addAll(musicUris);
-            if (shuffleEnabled) {
-                playbackQueue.remove(selectedUri);
-                Collections.shuffle(playbackQueue);
-                playbackQueue.add(0, selectedUri);
-            }
-        }
-        if (!playbackQueue.contains(selectedUri)) {
-            playbackQueue.clear();
-            playbackQueue.addAll(musicUris);
+        if (playbackQueue.isEmpty() || !playbackQueue.contains(selectedUri)) {
+            playbackQueueOrder.clear(); playbackQueueOrder.addAll(musicUris);
+            playbackQueue.clear(); playbackQueue.addAll(playbackQueueOrder);
             if (shuffleEnabled) {
                 playbackQueue.remove(selectedUri);
                 Collections.shuffle(playbackQueue);
@@ -3139,8 +3166,30 @@ public class FloatingPlayerService extends Service {
         else setMusicStatus("Adicione músicas para começar.");
     }
 
+    private void restoreSequentialQueueOrder() {
+        if (playbackQueue.isEmpty()) {
+            playbackQueue.addAll(musicUris);
+            playbackQueueOrder.clear(); playbackQueueOrder.addAll(playbackQueue);
+            return;
+        }
+        if (!playbackQueueOrder.isEmpty()) {
+            java.util.HashSet<String> active = new java.util.HashSet<>(playbackQueue);
+            java.util.HashSet<String> saved = new java.util.HashSet<>(playbackQueueOrder);
+            if (active.equals(saved)) {
+                playbackQueue.clear(); playbackQueue.addAll(playbackQueueOrder);
+                return;
+            }
+        }
+        ArrayList<String> ordered = new ArrayList<>();
+        for (String uri : musicUris) if (playbackQueue.contains(uri) && !ordered.contains(uri)) ordered.add(uri);
+        for (String uri : playbackQueue) if (musicUris.contains(uri) && !ordered.contains(uri)) ordered.add(uri);
+        playbackQueue.clear(); playbackQueue.addAll(ordered);
+        playbackQueueOrder.clear(); playbackQueueOrder.addAll(ordered);
+    }
+
     private int nextQueueTrackIndex() {
         if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
+        if (!shuffleEnabled) restoreSequentialQueueOrder();
         String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : null;
         return PlaybackQueueManager.nextLibraryIndex(playbackQueue, musicUris,
@@ -3261,12 +3310,11 @@ public class FloatingPlayerService extends Service {
         if (playbackQueue.isEmpty()) { setMusicStatus("Sua biblioteca está vazia."); return; }
         String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : null;
-        int position = currentUri == null ? -1 : playbackQueue.indexOf(currentUri);
-        if (repeatMode == 1 && position == playbackQueue.size() - 1) {
-            playMusic(musicUris.indexOf(playbackQueue.get(0)));
-            return;
-        }
-        if (position == playbackQueue.size() - 1 && repeatMode == 0) {
+        if (!shuffleEnabled) restoreSequentialQueueOrder();
+        int nextIndex = PlaybackQueueManager.nextLibraryIndex(playbackQueue, musicUris,
+            currentUri, repeatMode == 1);
+        if (nextIndex >= 0) { playMusic(nextIndex); return; }
+        if (repeatMode != 1) {
             stopMusicPlayerOnly();
             currentMusicIndex = -1;
             getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
@@ -3274,11 +3322,7 @@ public class FloatingPlayerService extends Service {
                 .remove("session_queue").apply();
             updateMusicControls("Fim da fila de reprodução.");
             updateForegroundMusicNotification();
-            return;
         }
-        int nextPosition = (position + 1) % playbackQueue.size();
-        int nextIndex = musicUris.indexOf(playbackQueue.get(nextPosition));
-        if (nextIndex >= 0) playMusic(nextIndex);
     }
 
     private void playPreviousMusic() {
@@ -3286,10 +3330,14 @@ public class FloatingPlayerService extends Service {
         if (playbackQueue.isEmpty()) { setMusicStatus("Sua biblioteca está vazia."); return; }
         String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : null;
-        int position = currentUri == null ? -1 : playbackQueue.indexOf(currentUri);
-        int previousPosition = position <= 0 ? playbackQueue.size() - 1 : position - 1;
-        int previousIndex = musicUris.indexOf(playbackQueue.get(previousPosition));
+        if (!shuffleEnabled) restoreSequentialQueueOrder();
+        int previousIndex = PlaybackQueueManager.previousLibraryIndex(playbackQueue, musicUris,
+            currentUri, repeatMode == 1);
         if (previousIndex >= 0) playMusic(previousIndex);
+        else if (musicPlayer != null) {
+            try { musicPlayer.seekTo(0L); updatePlaybackProgressNow(); }
+            catch (Exception error) { setMusicStatus("Não foi possível voltar ao início da faixa."); }
+        }
     }
 
     private void stopMusicPlayerOnly() {
@@ -4666,6 +4714,240 @@ public class FloatingPlayerService extends Service {
             (int) Math.min(Integer.MAX_VALUE, duration)));
     }
 
+    private void persistCountdownTimer() {
+        getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
+            .putLong("countdown_deadline_wall_ms", countdownDeadlineWallMs)
+            .putLong("countdown_remaining_ms", countdownRemainingMs)
+            .putBoolean("countdown_overlay_visible", countdownOverlayVisible).apply();
+    }
+
+    private void restoreCountdownTimer() {
+        SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+        countdownDeadlineWallMs = Math.max(0L, prefs.getLong("countdown_deadline_wall_ms", 0L));
+        countdownRemainingMs = Math.max(0L, prefs.getLong("countdown_remaining_ms", 0L));
+        if (countdownDeadlineWallMs > 0L) {
+            countdownRemainingMs = Math.max(0L, countdownDeadlineWallMs - System.currentTimeMillis());
+            if (countdownRemainingMs == 0L) countdownDeadlineWallMs = 0L;
+        }
+        countdownOverlayVisible = prefs.getBoolean("countdown_overlay_visible", false);
+        persistCountdownTimer();
+        if (countdownOverlayVisible) showCountdownTimerOverlay();
+        if (countdownDeadlineWallMs > 0L) handler.post(countdownTick);
+        updateCountdownDisplay();
+    }
+
+    private String formatCountdown(long millis) {
+        long seconds = Math.max(0L, millis) / 1000L;
+        long hours = seconds / 3600L;
+        long minutes = (seconds % 3600L) / 60L;
+        long remainder = seconds % 60L;
+        return hours > 0L
+            ? String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, remainder)
+            : String.format(java.util.Locale.US, "%02d:%02d", minutes, remainder);
+    }
+
+    private void updateCountdownDisplay() {
+        long remaining = countdownDeadlineWallMs > 0L
+            ? Math.max(0L, countdownDeadlineWallMs - System.currentTimeMillis())
+            : countdownRemainingMs;
+        String value = formatCountdown(remaining);
+        if (countdownOverlayTime != null) countdownOverlayTime.setText(value);
+        if (bubble != null) bubble.setText("M\\n" + (remaining > 0L ? value : "TIMER"));
+    }
+
+    private void setCountdownDuration(long durationMs) {
+        countdownDeadlineWallMs = 0L;
+        countdownRemainingMs = Math.max(0L, Math.min(43_200_000L, durationMs));
+        handler.removeCallbacks(countdownTick);
+        persistCountdownTimer();
+        updateCountdownDisplay();
+    }
+
+    private void startCountdownTimer() {
+        if (countdownRemainingMs <= 0L) return;
+        countdownDeadlineWallMs = System.currentTimeMillis() + countdownRemainingMs;
+        persistCountdownTimer();
+        handler.removeCallbacks(countdownTick);
+        handler.post(countdownTick);
+        showCountdownTimerOverlay();
+        updateCountdownDisplay();
+    }
+
+    private void pauseCountdownTimer() {
+        if (countdownDeadlineWallMs > 0L) {
+            countdownRemainingMs = Math.max(0L, countdownDeadlineWallMs - System.currentTimeMillis());
+            countdownDeadlineWallMs = 0L;
+        }
+        handler.removeCallbacks(countdownTick);
+        persistCountdownTimer();
+        updateCountdownDisplay();
+    }
+
+    private void resetCountdownTimer() {
+        countdownDeadlineWallMs = 0L;
+        countdownRemainingMs = 0L;
+        handler.removeCallbacks(countdownTick);
+        persistCountdownTimer();
+        updateCountdownDisplay();
+    }
+
+    private void showCountdownDurationDialog() {
+        EditText minutesInput = new EditText(this);
+        minutesInput.setSingleLine(true);
+        minutesInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        minutesInput.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(3)});
+        minutesInput.setHint("Minutos (1 a 720)");
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Definir cronômetro")
+            .setView(minutesInput).setNegativeButton("Cancelar", null)
+            .setPositiveButton("Iniciar", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String raw = minutesInput.getText() == null ? "" : minutesInput.getText().toString().trim();
+            try {
+                int minutes = Integer.parseInt(raw);
+                if (minutes < 1 || minutes > 720) throw new NumberFormatException();
+                setCountdownDuration(minutes * 60_000L);
+                startCountdownTimer();
+                dialog.dismiss();
+            } catch (NumberFormatException error) {
+                minutesInput.setError("Informe um valor entre 1 e 720 minutos.");
+            }
+        }));
+        dialog.show();
+    }
+
+    private void showCountdownTimerControls() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(10), dp(18), dp(4));
+        TextView value = text(formatCountdown(countdownDeadlineWallMs > 0L
+            ? countdownDeadlineWallMs - System.currentTimeMillis() : countdownRemainingMs), 30,
+            Color.WHITE, true);
+        value.setGravity(Gravity.CENTER);
+        content.addView(value, new LinearLayout.LayoutParams(-1, dp(62)));
+        TextView state = text(countdownDeadlineWallMs > 0L ? "EM CONTAGEM" : "PAUSADO", 11,
+            Color.rgb(103, 232, 249), true);
+        state.setGravity(Gravity.CENTER);
+        content.addView(state, new LinearLayout.LayoutParams(-1, dp(24)));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER);
+        Button startPause = button(countdownDeadlineWallMs > 0L ? "Pausar" : "Iniciar");
+        Button reset = button("Zerar");
+        actions.addView(startPause, new LinearLayout.LayoutParams(0, dp(44), 1));
+        actions.addView(reset, new LinearLayout.LayoutParams(0, dp(44), 1));
+        content.addView(actions);
+        Button adjust = button("Alterar tempo");
+        content.addView(adjust, new LinearLayout.LayoutParams(-1, dp(42)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Cronômetro SOUNDIFY")
+            .setView(content).setNegativeButton("Fechar", null).create();
+        startPause.setOnClickListener(v -> {
+            if (countdownDeadlineWallMs > 0L) pauseCountdownTimer(); else startCountdownTimer();
+            dialog.dismiss();
+            showCountdownTimerControls();
+        });
+        reset.setOnClickListener(v -> { resetCountdownTimer(); dialog.dismiss(); showCountdownTimerControls(); });
+        adjust.setOnClickListener(v -> { dialog.dismiss(); showCountdownDurationDialog(); });
+        dialog.show();
+    }
+
+    private void removeCountdownTimerOverlayView() {
+        if (countdownOverlay != null) {
+            try { windowManager.removeView(countdownOverlay); } catch (Exception ignored) { }
+            countdownOverlay = null;
+        }
+        countdownOverlayTime = null;
+        countdownOverlayParams = null;
+    }
+
+    private void hideCountdownTimerOverlay() {
+        countdownOverlayVisible = false;
+        persistCountdownTimer();
+        removeCountdownTimerOverlayView();
+    }
+
+    private void showCountdownTimerOverlay() {
+        if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) {
+            countdownOverlayVisible = false;
+            persistCountdownTimer();
+            setMusicStatus("Autorize a sobreposição para exibir o cronômetro sobre outros aplicativos.");
+            return;
+        }
+        if (countdownOverlay != null) { updateCountdownDisplay(); return; }
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(12), dp(8), dp(12), dp(8));
+        root.setBackground(background(Color.argb(245, 7, 13, 25), Color.rgb(56, 189, 248), 16));
+        root.setElevation(dp(14));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text("⏱  CRONÔMETRO", 10, Color.rgb(103, 232, 249), true);
+        header.addView(title, new LinearLayout.LayoutParams(0, dp(24), 1));
+        Button hide = button("×");
+        hide.setMinWidth(dp(34));
+        header.addView(hide, new LinearLayout.LayoutParams(dp(34), dp(28)));
+        hide.setOnClickListener(v -> hideCountdownTimerOverlay());
+        root.addView(header);
+        countdownOverlayTime = text("00:00", 27, Color.WHITE, true);
+        countdownOverlayTime.setGravity(Gravity.CENTER);
+        countdownOverlayTime.setOnClickListener(v -> showCountdownTimerControls());
+        root.addView(countdownOverlayTime, new LinearLayout.LayoutParams(-1, dp(46)));
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER);
+        Button startPause = button("▶ / Ⅱ");
+        Button reset = button("↺");
+        Button adjust = button("AJUSTAR");
+        controls.addView(startPause, new LinearLayout.LayoutParams(0, dp(38), 1));
+        controls.addView(reset, new LinearLayout.LayoutParams(0, dp(38), 1));
+        controls.addView(adjust, new LinearLayout.LayoutParams(0, dp(38), 1.2f));
+        root.addView(controls);
+        startPause.setOnClickListener(v -> {
+            if (countdownDeadlineWallMs > 0L) pauseCountdownTimer(); else startCountdownTimer();
+        });
+        reset.setOnClickListener(v -> resetCountdownTimer());
+        adjust.setOnClickListener(v -> showCountdownDurationDialog());
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            Math.min(dp(270), getResources().getDisplayMetrics().widthPixels - dp(20)), dp(124),
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        params.y = dp(154);
+        countdownOverlayParams = params;
+        countdownOverlay = root;
+        header.setOnTouchListener(new View.OnTouchListener() {
+            private float downX, downY;
+            private int originX, originY;
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                if (countdownOverlayParams == null || countdownOverlay == null) return false;
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    downX = event.getRawX(); downY = event.getRawY();
+                    originX = countdownOverlayParams.x; originY = countdownOverlayParams.y;
+                    return true;
+                }
+                if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                    countdownOverlayParams.x = originX + (int)(event.getRawX() - downX);
+                    countdownOverlayParams.y = Math.max(dp(8), originY + (int)(event.getRawY() - downY));
+                    try { windowManager.updateViewLayout(countdownOverlay, countdownOverlayParams); }
+                    catch (Exception ignored) { }
+                    return true;
+                }
+                return event.getAction() == MotionEvent.ACTION_UP;
+            }
+        });
+        try {
+            windowManager.addView(root, params);
+            countdownOverlayVisible = true;
+            persistCountdownTimer();
+            updateCountdownDisplay();
+        } catch (Exception error) {
+            countdownOverlay = null; countdownOverlayTime = null; countdownOverlayParams = null;
+            countdownOverlayVisible = false;
+            persistCountdownTimer();
+            android.util.Log.e("SOUNDIFY_TIMER", "Falha ao criar visor flutuante do cronômetro.", error);
+            setMusicStatus("Não foi possível abrir o visor do cronômetro.");
+        }
+    }
+
     private void showCompactLyricsOverlay() {
         removeMiniPlayerOverlay();
         if (!android.provider.Settings.canDrawOverlays(this)) {
@@ -4989,6 +5271,8 @@ public class FloatingPlayerService extends Service {
             }
         } catch (Exception ignored) { }
         if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
+        if (playbackQueueOrder.isEmpty()) playbackQueueOrder.addAll(playbackQueue);
+        if (!shuffleEnabled) restoreSequentialQueueOrder();
         long savedPosition = Math.max(0L, prefs.getInt("session_position", 0));
         playMusic(index);
         pendingResumePosition = savedPosition;
@@ -5054,6 +5338,8 @@ public class FloatingPlayerService extends Service {
         } catch (Exception ignored) { }
         handler.removeCallbacks(playbackCheckpoint);
         handler.removeCallbacks(sleepTimerTick);
+        handler.removeCallbacks(countdownTick);
+        removeCountdownTimerOverlayView();
         if (musicFeatureReceiver != null) {
             try { unregisterReceiver(musicFeatureReceiver); } catch (Exception ignored) { }
             musicFeatureReceiver = null;
