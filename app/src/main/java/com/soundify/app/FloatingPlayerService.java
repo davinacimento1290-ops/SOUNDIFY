@@ -175,6 +175,8 @@ public class FloatingPlayerService extends Service {
     private WindowManager.LayoutParams countdownOverlayParams;
     private boolean countdownOverlayVisible = false;
     private boolean countdownBubbleMode = false;
+    private TextView timerBubble;
+    private WindowManager.LayoutParams timerBubbleParams;
     private long pendingResumePosition = 0L;
     private boolean resumeAfterPrepare = true;
     private boolean visualizerPermissionGranted = false;
@@ -208,19 +210,13 @@ public class FloatingPlayerService extends Service {
                     handler.postDelayed(this, 2500L);
                     return;
                 }
-                if (bubble == null) {
-                    showBubble();
-                } else if (bubble.getParent() == null && bubbleParams != null) {
-                    try {
-                        windowManager.addView(bubble, bubbleParams);
-                        android.util.Log.i("SOUNDIFY_OVERLAY", "Bolinha recuperada após remoção da janela.");
-                    } catch (Exception error) {
-                        android.util.Log.w("SOUNDIFY_OVERLAY", "A janela ainda não pôde ser recuperada.", error);
-                    }
+                if (bubble == null) showBubble();
+                else if (bubble.getParent() == null && bubbleParams != null) {
+                    try { windowManager.addView(bubble, bubbleParams); }
+                    catch (Exception error) { android.util.Log.w("SOUNDIFY_OVERLAY", "Falha ao recuperar bolinha de música.", error); }
                 }
-                if (bubble != null && bubble.getParent() != null) {
-                    keepBubbleInsideCurrentDisplay();
-                }
+                if (timerBubble == null || timerBubble.getParent() == null) showCountdownBubble();
+                if (bubble != null && bubble.getParent() != null) keepBubbleInsideCurrentDisplay();
             } catch (Exception error) {
                 android.util.Log.w("SOUNDIFY_OVERLAY", "Falha na verificação de recuperação da bolinha.", error);
             }
@@ -294,6 +290,7 @@ public class FloatingPlayerService extends Service {
         startForeground(NOTIFICATION_ID, buildNotification());
         handler.postDelayed(this::restorePlaybackSession, 700L);
         showBubble();
+        showCountdownBubble();
         handler.postDelayed(overlayRecoveryTask, 1200L);
     }
 
@@ -4762,7 +4759,83 @@ public class FloatingPlayerService extends Service {
             : countdownRemainingMs;
         String value = formatCountdown(remaining);
         if (countdownOverlayTime != null) countdownOverlayTime.setText(value);
-        if (bubble != null) bubble.setText(countdownBubbleMode ? value : "M");
+        if (timerBubble != null) timerBubble.setText(value);
+        if (bubble != null) bubble.setText("M");
+    }
+
+    private void showCountdownBubble() {
+        if (timerBubble != null || !android.provider.Settings.canDrawOverlays(this)) return;
+        timerBubble = new TextView(this);
+        timerBubble.setText(formatCountdown(countdownDeadlineWallMs > 0L
+            ? countdownDeadlineWallMs - System.currentTimeMillis() : countdownRemainingMs));
+        timerBubble.setTextColor(Color.WHITE);
+        timerBubble.setTextSize(11);
+        timerBubble.setGravity(Gravity.CENTER);
+        timerBubble.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        GradientDrawable bg = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[]{Color.rgb(92, 42, 145), Color.rgb(35, 20, 72)});
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setStroke(dp(2), Color.rgb(190, 130, 255));
+        timerBubble.setBackground(bg);
+        timerBubble.setElevation(dp(8));
+        timerBubbleParams = new WindowManager.LayoutParams(
+            dp(64), dp(64),
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT);
+        timerBubbleParams.gravity = Gravity.TOP | Gravity.END;
+        SharedPreferences prefs = getSharedPreferences("SOUNDIFY_ui", MODE_PRIVATE);
+        timerBubbleParams.x = Math.max(dp(8), prefs.getInt("countdown_bubble_x", dp(12)));
+        timerBubbleParams.y = Math.max(dp(24), prefs.getInt("countdown_bubble_y", dp(180)));
+        timerBubble.setOnTouchListener(new View.OnTouchListener() {
+            private float downX, downY;
+            private int startX, startY;
+            private boolean moved;
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getRawX(); downY = event.getRawY();
+                        startX = timerBubbleParams.x; startY = timerBubbleParams.y;
+                        moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        int dx = (int)(event.getRawX() - downX);
+                        int dy = (int)(event.getRawY() - downY);
+                        if (Math.abs(dx) > dp(5) || Math.abs(dy) > dp(5)) moved = true;
+                        if (moved) {
+                            timerBubbleParams.x = Math.max(0, startX - dx);
+                            timerBubbleParams.y = Math.max(dp(12), startY + dy);
+                            try { windowManager.updateViewLayout(timerBubble, timerBubbleParams); }
+                            catch (Exception error) { android.util.Log.w("SOUNDIFY_TIMER", "Falha ao mover bolinha do cronômetro.", error); }
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (moved) getSharedPreferences("SOUNDIFY_ui", MODE_PRIVATE).edit()
+                            .putInt("countdown_bubble_x", timerBubbleParams.x)
+                            .putInt("countdown_bubble_y", timerBubbleParams.y).apply();
+                        else showCountdownTimerControls();
+                        return true;
+                    default: return true;
+                }
+            }
+        });
+        try { windowManager.addView(timerBubble, timerBubbleParams); }
+        catch (Exception error) {
+            android.util.Log.e("SOUNDIFY_TIMER", "Não foi possível exibir a bolinha independente do cronômetro.", error);
+            timerBubble = null;
+            timerBubbleParams = null;
+        }
+    }
+
+    private void removeCountdownBubble() {
+        if (timerBubble != null) {
+            try { if (timerBubble.getParent() != null) windowManager.removeView(timerBubble); }
+            catch (Exception ignored) { }
+            timerBubble = null;
+        }
+        timerBubbleParams = null;
     }
 
     private void setCountdownDuration(long durationMs) {
@@ -4852,8 +4925,10 @@ public class FloatingPlayerService extends Service {
             .setView(content).setNegativeButton("Fechar", null).create();
         startPause.setOnClickListener(v -> {
             if (countdownDeadlineWallMs > 0L) pauseCountdownTimer(); else startCountdownTimer();
-            dialog.dismiss();
-            showCountdownTimerControls();
+            value.setText(formatCountdown(countdownDeadlineWallMs > 0L
+                ? countdownDeadlineWallMs - System.currentTimeMillis() : countdownRemainingMs));
+            state.setText(countdownDeadlineWallMs > 0L ? "EM CONTAGEM" : "PAUSADO");
+            startPause.setText(countdownDeadlineWallMs > 0L ? "Pausar" : "Iniciar");
         });
         reset.setOnClickListener(v -> { resetCountdownTimer(); dialog.dismiss(); showCountdownTimerControls(); });
         adjust.setOnClickListener(v -> { dialog.dismiss(); showCountdownDurationDialog(); });
@@ -5361,6 +5436,7 @@ public class FloatingPlayerService extends Service {
         handler.removeCallbacks(sleepTimerTick);
         handler.removeCallbacks(countdownTick);
         removeCountdownTimerOverlayView();
+        removeCountdownBubble();
         if (musicFeatureReceiver != null) {
             try { unregisterReceiver(musicFeatureReceiver); } catch (Exception ignored) { }
             musicFeatureReceiver = null;
