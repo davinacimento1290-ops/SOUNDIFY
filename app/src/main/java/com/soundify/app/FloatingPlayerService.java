@@ -4739,9 +4739,9 @@ public class FloatingPlayerService extends Service {
             countdownRemainingMs = Math.max(0L, countdownDeadlineWallMs - System.currentTimeMillis());
             if (countdownRemainingMs == 0L) countdownDeadlineWallMs = 0L;
         }
-        countdownOverlayVisible = prefs.getBoolean("countdown_overlay_visible", false);
+        // O cronômetro agora é exibido na própria bolinha, não em uma segunda janela.
+        countdownOverlayVisible = false;
         persistCountdownTimer();
-        if (countdownOverlayVisible) showCountdownTimerOverlay();
         if (countdownDeadlineWallMs > 0L) handler.post(countdownTick);
         updateCountdownDisplay();
     }
@@ -4779,7 +4779,6 @@ public class FloatingPlayerService extends Service {
         persistCountdownTimer();
         handler.removeCallbacks(countdownTick);
         handler.post(countdownTick);
-        showCountdownTimerOverlay();
         updateCountdownDisplay();
     }
 
