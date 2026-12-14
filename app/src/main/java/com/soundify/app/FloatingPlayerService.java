@@ -215,7 +215,12 @@ public class FloatingPlayerService extends Service {
                     try { windowManager.addView(bubble, bubbleParams); }
                     catch (Exception error) { android.util.Log.w("SOUNDIFY_OVERLAY", "Falha ao recuperar bolinha de música.", error); }
                 }
-                if (timerBubble == null || timerBubble.getParent() == null) showCountdownBubble();
+                if (timerBubble == null) showCountdownBubble();
+                else if (timerBubble.getParent() == null) {
+                    timerBubble = null;
+                    timerBubbleParams = null;
+                    showCountdownBubble();
+                }
                 if (bubble != null && bubble.getParent() != null) keepBubbleInsideCurrentDisplay();
             } catch (Exception error) {
                 android.util.Log.w("SOUNDIFY_OVERLAY", "Falha na verificação de recuperação da bolinha.", error);
