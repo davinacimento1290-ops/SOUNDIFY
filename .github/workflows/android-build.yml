@@ -1,4 +1,5 @@
 name: SOUNDIFY Android APK
+# Build trigger refresh for countdown panel toggle
 
 on:
   push:
