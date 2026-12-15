@@ -215,11 +215,17 @@ public class FloatingPlayerService extends Service {
                     try { windowManager.addView(bubble, bubbleParams); }
                     catch (Exception error) { android.util.Log.w("SOUNDIFY_OVERLAY", "Falha ao recuperar bolinha de música.", error); }
                 }
-                if (timerBubble == null) showCountdownBubble();
-                else if (timerBubble.getParent() == null) {
-                    timerBubble = null;
-                    timerBubbleParams = null;
-                    showCountdownBubble();
+                boolean countdownBubbleEnabled = getSharedPreferences("soundify_music", MODE_PRIVATE)
+                    .getBoolean("countdown_bubble_enabled", false);
+                if (countdownBubbleEnabled) {
+                    if (timerBubble == null) showCountdownBubble();
+                    else if (timerBubble.getParent() == null) {
+                        timerBubble = null;
+                        timerBubbleParams = null;
+                        showCountdownBubble();
+                    }
+                } else if (timerBubble != null) {
+                    removeCountdownBubble();
                 }
                 if (bubble != null && bubble.getParent() != null) keepBubbleInsideCurrentDisplay();
             } catch (Exception error) {
@@ -295,7 +301,6 @@ public class FloatingPlayerService extends Service {
         startForeground(NOTIFICATION_ID, buildNotification());
         handler.postDelayed(this::restorePlaybackSession, 700L);
         showBubble();
-        showCountdownBubble();
         handler.postDelayed(overlayRecoveryTask, 1200L);
     }
 
@@ -699,6 +704,31 @@ public class FloatingPlayerService extends Service {
         TextView playerHint = text("Sua central de música. Escolha um módulo para abrir.", 11,
             Color.rgb(160, 180, 205), false);
         playerHome.addView(playerHint, new LinearLayout.LayoutParams(-1, dp(34)));
+
+        boolean countdownBubbleEnabled = getSharedPreferences("soundify_music", MODE_PRIVATE)
+            .getBoolean("countdown_bubble_enabled", false);
+        Button countdownBubbleToggle = button(countdownBubbleEnabled
+            ? "✓  Cronômetro flutuante: ATIVO" : "⏱  Ativar cronômetro");
+        LinearLayout.LayoutParams countdownToggleParams = new LinearLayout.LayoutParams(-1, dp(44));
+        countdownToggleParams.topMargin = dp(4);
+        countdownToggleParams.bottomMargin = dp(8);
+        playerHome.addView(countdownBubbleToggle, countdownToggleParams);
+        countdownBubbleToggle.setOnClickListener(v -> {
+            SharedPreferences timerPrefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+            boolean enable = !timerPrefs.getBoolean("countdown_bubble_enabled", false);
+            timerPrefs.edit().putBoolean("countdown_bubble_enabled", enable).apply();
+            if (enable) {
+                showCountdownBubble();
+                countdownBubbleToggle.setText("✓  Cronômetro flutuante: ATIVO");
+                Toast.makeText(FloatingPlayerService.this,
+                    "Bolinha do cronômetro ativada.", Toast.LENGTH_SHORT).show();
+            } else {
+                removeCountdownBubble();
+                countdownBubbleToggle.setText("⏱  Ativar cronômetro");
+                Toast.makeText(FloatingPlayerService.this,
+                    "Bolinha do cronômetro desativada.", Toast.LENGTH_SHORT).show();
+            }
+        });
 
         addPlayerModuleRow(playerHome,
             new String[]{"♫", "▤", "♥"},
@@ -4762,7 +4792,10 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showCountdownBubble() {
-        if (timerBubble != null || !android.provider.Settings.canDrawOverlays(this)) return;
+        if (timerBubble != null
+                || !getSharedPreferences("soundify_music", MODE_PRIVATE)
+                    .getBoolean("countdown_bubble_enabled", false)
+                || !android.provider.Settings.canDrawOverlays(this)) return;
         timerBubble = new TextView(this);
         timerBubble.setText(formatCountdown(countdownDeadlineWallMs > 0L
             ? countdownDeadlineWallMs - System.currentTimeMillis() : countdownRemainingMs));
