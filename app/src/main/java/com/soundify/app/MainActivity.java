@@ -20,6 +20,11 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (!SessionStore.hasToken(this)) {
+            startActivity(new Intent(this, AccountActivity.class));
+            finish();
+            return;
+        }
         int acceptedVersion = getSharedPreferences(TermsOfUseActivity.PREFS, MODE_PRIVATE)
                 .getInt(TermsOfUseActivity.KEY_ACCEPTED_VERSION, 0);
         if (acceptedVersion >= TermsOfUseActivity.TERMS_VERSION) {
