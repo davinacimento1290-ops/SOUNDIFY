@@ -674,7 +674,7 @@ public class FloatingPlayerService extends Service {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(14));
-        card.setBackground(background(Color.rgb(7, 13, 25), Color.rgb(56, 189, 248), 20));
+        card.setBackground(background(Color.rgb(9, 9, 9), Color.rgb(250, 204, 21), 20));
         card.setElevation(dp(16));
 
         LinearLayout header = new LinearLayout(this);
@@ -4671,7 +4671,7 @@ public class FloatingPlayerService extends Service {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(10), dp(7), dp(10), dp(7));
-        root.setBackground(background(Color.argb(242, 7, 13, 25), Color.rgb(56, 189, 248), 15));
+        root.setBackground(background(Color.argb(242, 9, 9, 9), Color.rgb(56, 189, 248), 15));
         root.setElevation(dp(12));
 
         LinearLayout top = new LinearLayout(this);
@@ -5052,7 +5052,7 @@ public class FloatingPlayerService extends Service {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(12), dp(8), dp(12), dp(8));
-        root.setBackground(background(Color.argb(245, 7, 13, 25), Color.rgb(56, 189, 248), 16));
+        root.setBackground(background(Color.argb(245, 9, 9, 9), Color.rgb(56, 189, 248), 16));
         root.setElevation(dp(14));
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -5230,7 +5230,7 @@ public class FloatingPlayerService extends Service {
             else applyPlayerTheme();
         });
 
-        String[] accentNames = {"Ciano", "Índigo", "Violeta", "Rosa", "Verde", "Laranja"};
+        String[] accentNames = {"Dourado", "Índigo", "Violeta", "Rosa", "Verde", "Laranja"};
         SeekBar accent = new SeekBar(this);
         accent.setMax(accentNames.length - 1);
         int accentIndex = Math.max(0, Math.min(accentNames.length - 1,
