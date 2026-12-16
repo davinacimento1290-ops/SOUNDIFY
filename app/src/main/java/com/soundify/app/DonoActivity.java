@@ -164,11 +164,9 @@ public final class DonoActivity extends Activity {
         int visibility = ownerAuthenticated ? View.GONE : View.VISIBLE;
         emailInput.setVisibility(visibility);
         passwordInput.setVisibility(visibility);
-        adminPanel.getChildAt(3).setVisibility(visibility);
         adminPanel.getChildAt(4).setVisibility(visibility);
-        adminPanel.getChildAt(5).setVisibility(visibility);
+        adminPanel.getChildAt(5).setVisibility(ownerAuthenticated ? View.VISIBLE : View.GONE);
         adminPanel.getChildAt(6).setVisibility(ownerAuthenticated ? View.VISIBLE : View.GONE);
-        adminPanel.getChildAt(7).setVisibility(ownerAuthenticated ? View.VISIBLE : View.GONE);
         if (ownerAuthenticated) {
             emailInput.setText("");
             passwordInput.setText("");
