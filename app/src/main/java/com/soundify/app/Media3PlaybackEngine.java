@@ -136,6 +136,10 @@ final class Media3PlaybackEngine {
         fadeRunnable = task[0];
         fadeHandler.post(task[0]);
     }
+    void setRepeatOne(boolean enabled) {
+        player.setRepeatMode(enabled ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+    }
+
     void setPlaybackSpeed(float speed) {
         float safe = Math.max(0.5f, Math.min(2.0f, speed));
         player.setPlaybackParameters(new PlaybackParameters(safe, 1f));
