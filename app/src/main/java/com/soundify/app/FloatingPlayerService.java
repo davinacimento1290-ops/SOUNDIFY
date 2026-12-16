@@ -690,8 +690,8 @@ public class FloatingPlayerService extends Service {
         nowPlayingCard.setOrientation(LinearLayout.HORIZONTAL);
         nowPlayingCard.setGravity(Gravity.CENTER_VERTICAL);
         nowPlayingCard.setPadding(dp(12), dp(8), dp(12), dp(8));
-        nowPlayingCard.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(45, 135, 190)),
-            background(Color.rgb(10, 25, 43), Color.rgb(44, 108, 151), 16), null));
+        nowPlayingCard.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(214, 177, 92)),
+            background(Color.rgb(27, 24, 18), Color.rgb(44, 108, 151), 16), null));
         nowPlayingCard.setElevation(dp(3));
         LinearLayout.LayoutParams nowPlayingParams = new LinearLayout.LayoutParams(-1, dp(72));
         nowPlayingParams.topMargin = dp(8);
@@ -699,7 +699,7 @@ public class FloatingPlayerService extends Service {
         playerLibraryScreen.addView(nowPlayingCard, nowPlayingParams);
         TextView nowPlayingGlyph = text("♫", 27, Color.rgb(214, 177, 92), true);
         nowPlayingGlyph.setGravity(Gravity.CENTER);
-        nowPlayingGlyph.setBackground(background(Color.rgb(20, 48, 75), Color.rgb(43, 112, 154), 12));
+        nowPlayingGlyph.setBackground(background(Color.rgb(45, 36, 22), Color.rgb(119, 91, 42), 12));
         nowPlayingCard.addView(nowPlayingGlyph, new LinearLayout.LayoutParams(dp(52), dp(52)));
         LinearLayout nowPlayingText = new LinearLayout(this);
         nowPlayingText.setOrientation(LinearLayout.VERTICAL);
@@ -708,7 +708,7 @@ public class FloatingPlayerService extends Service {
         nowPlayingTitle = text("Nenhuma faixa selecionada", 13, Color.WHITE, true);
         nowPlayingTitle.setMaxLines(1);
         nowPlayingSubtitle = text("Deslize para trocar • Toque duas vezes para reproduzir", 10,
-            Color.rgb(145, 185, 215), false);
+            Color.rgb(184, 170, 132), false);
         nowPlayingSubtitle.setMaxLines(2);
         nowPlayingText.addView(nowPlayingTitle, new LinearLayout.LayoutParams(-1, dp(25)));
         nowPlayingText.addView(nowPlayingSubtitle, new LinearLayout.LayoutParams(-1, dp(30)));
@@ -839,7 +839,7 @@ public class FloatingPlayerService extends Service {
             @Override public void afterTextChanged(Editable value) { }
         });
 
-        musicStatus = text("Nenhuma música selecionada.", 11, Color.rgb(145, 166, 194), false);
+        musicStatus = text("Nenhuma música selecionada.", 11, Color.rgb(166, 157, 140), false);
         LinearLayout.LayoutParams musicStatusParams = new LinearLayout.LayoutParams(-1, dp(38));
         musicStatusParams.topMargin = dp(4);
         playerLibraryScreen.addView(musicStatus, musicStatusParams);
@@ -910,8 +910,8 @@ public class FloatingPlayerService extends Service {
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
             tile.setPadding(dp(3), dp(5), dp(3), dp(5));
-            tile.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(45, 135, 190)),
-                background(Color.rgb(14, 29, 49), Color.rgb(45, 83, 119), 14), null));
+            tile.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(214, 177, 92)),
+                background(Color.rgb(24, 23, 20), Color.rgb(91, 72, 38), 14), null));
             tile.setElevation(dp(2));
             tile.setClickable(true);
             tile.setFocusable(true);
@@ -959,41 +959,61 @@ public class FloatingPlayerService extends Service {
     }
 
     private void loadGlobalCatalog(LinearLayout tracks, TextView status) {
-        String accessToken = SessionStore.getToken(this);
-        boolean ownerSession = accessToken == null || accessToken.isEmpty();
-        if (ownerSession) accessToken = SessionStore.getDonoToken(this);
-        final String userToken = accessToken;
-        final boolean useOwnerCatalog = ownerSession;
-        if (userToken == null || userToken.isEmpty()) {
+        String userToken = SessionStore.getToken(this);
+        String ownerToken = SessionStore.getDonoToken(this);
+        ArrayList<String> tokens = new ArrayList<>();
+        if (userToken != null && !userToken.trim().isEmpty()) tokens.add(userToken);
+        if (ownerToken != null && !ownerToken.trim().isEmpty() && !tokens.contains(ownerToken)) {
+            tokens.add(ownerToken);
+        }
+        if (tokens.isEmpty()) {
             tracks.removeAllViews();
-            status.setText("Entre na sua conta Soundify para acessar o catálogo GLOBAL.");
+            status.setText("Entre na sua conta Soundify ou DONO para acessar o catálogo GLOBAL.");
             return;
         }
-        status.setText("Sincronizando músicas publicadas...");
+        status.setText("Sincronizando biblioteca compartilhada...");
         journalExecutor.execute(() -> {
-            HttpURLConnection connection = null;
-            try {
-                URL url = new URL(globalApiBase() + (useOwnerCatalog ? "/dono/admin/files" : "/dono/files"));
-                connection = (HttpURLConnection) url.openConnection();
-                connection.setRequestMethod("GET");
-                connection.setConnectTimeout(12000);
-                connection.setReadTimeout(20000);
-                connection.setRequestProperty("Authorization", "Bearer " + userToken);
-                connection.setRequestProperty("Accept", "application/json");
-                int code = connection.getResponseCode();
-                InputStream input = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
-                StringBuilder body = new StringBuilder();
-                if (input != null) try (java.io.BufferedReader reader = new java.io.BufferedReader(
-                        new java.io.InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8))) {
-                    String line; while ((line = reader.readLine()) != null) body.append(line);
+            Exception lastError = null;
+            for (String token : tokens) {
+                HttpURLConnection connection = null;
+                try {
+                    URL url = new URL(globalApiBase() + "/dono/files");
+                    connection = (HttpURLConnection) url.openConnection();
+                    connection.setRequestMethod("GET");
+                    connection.setConnectTimeout(12000);
+                    connection.setReadTimeout(20000);
+                    connection.setRequestProperty("Authorization", "Bearer " + token);
+                    connection.setRequestProperty("Accept", "application/json");
+                    int code = connection.getResponseCode();
+                    if (code == 401 || code == 403) {
+                        lastError = new IllegalStateException("Sessão recusada pelo catálogo (HTTP " + code + ").");
+                        continue;
+                    }
+                    InputStream input = code >= 200 && code < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                    StringBuilder body = new StringBuilder();
+                    if (input != null) try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) body.append(line);
+                    }
+                    if (code < 200 || code >= 300) {
+                        throw new IllegalStateException("Catálogo GLOBAL indisponível (HTTP " + code + ").");
+                    }
+                    JSONObject response = new JSONObject(body.toString());
+                    JSONArray items = response.optJSONArray("items");
+                    JSONArray result = items == null ? new JSONArray() : items;
+                    handler.post(() -> renderGlobalCatalog(tracks, status, result));
+                    return;
+                } catch (Exception error) {
+                    lastError = error;
+                } finally {
+                    if (connection != null) connection.disconnect();
                 }
-                if (code < 200 || code >= 300) throw new IllegalStateException("Catálogo GLOBAL indisponível (HTTP " + code + ").");
-                JSONObject response = new JSONObject(body.toString());
-                JSONArray items = response.optJSONArray("items");
-                handler.post(() -> renderGlobalCatalog(tracks, status, items == null ? new JSONArray() : items));
-            } catch (Exception error) {
-                handler.post(() -> status.setText("Falha ao carregar GLOBAL: " + error.getMessage()));
-            } finally { if (connection != null) connection.disconnect(); }
+            }
+            Exception failure = lastError;
+            handler.post(() -> status.setText("Falha ao carregar GLOBAL: "
+                + (failure == null ? "nenhuma sessão disponível." : failure.getMessage())));
         });
     }
 
@@ -1019,7 +1039,7 @@ public class FloatingPlayerService extends Service {
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
             card.setPadding(dp(10), dp(8), dp(10), dp(8));
-            card.setBackground(background(Color.rgb(14, 29, 49), Color.rgb(45, 83, 119), 13));
+            card.setBackground(background(Color.rgb(24, 23, 20), Color.rgb(91, 72, 38), 13));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, dp(62));
             cp.bottomMargin = dp(7);
             tracks.addView(card, cp);
@@ -1040,57 +1060,120 @@ public class FloatingPlayerService extends Service {
     }
 
     private void downloadAndPlayGlobal(JSONObject item) {
-        String accessToken = SessionStore.getToken(this);
-        if (accessToken == null || accessToken.isEmpty()) accessToken = SessionStore.getDonoToken(this);
-        final String token = accessToken;
-        String id = item.optString("id", "");
-        String streamPath = item.optString("stream_url", "");
-        String extension = item.optString("type", "mp3").toLowerCase(java.util.Locale.ROOT);
-        if (token == null || token.isEmpty() || id.isEmpty() || !streamPath.startsWith("/dono/files/")) {
-            setMusicStatus("Não foi possível abrir esta faixa GLOBAL.");
+        String id = item == null ? "" : item.optString("id", "").trim();
+        if (id.isEmpty()) {
+            setMusicStatus("Esta faixa GLOBAL não possui um identificador válido.");
             return;
         }
-        setMusicStatus("Baixando " + item.optString("name", "faixa GLOBAL") + "...");
+        String type = item.optString("type", "mp3").toLowerCase(java.util.Locale.ROOT);
+        String extension = "mp4".equals(type) ? "mp4" : "mp3";
+        String streamPath = "/dono/files/" + Uri.encode(id) + "/stream";
+
+        ArrayList<String> tokens = new ArrayList<>();
+        String userToken = SessionStore.getToken(this);
+        String ownerToken = SessionStore.getDonoToken(this);
+        if (userToken != null && !userToken.trim().isEmpty()) tokens.add(userToken);
+        if (ownerToken != null && !ownerToken.trim().isEmpty() && !tokens.contains(ownerToken)) {
+            tokens.add(ownerToken);
+        }
+        if (tokens.isEmpty()) {
+            setMusicStatus("Entre na sua conta Soundify ou DONO para reproduzir GLOBAL.");
+            return;
+        }
+
+        setMusicStatus("Preparando: " + item.optString("name", "faixa GLOBAL") + "...");
         mediaImports.execute(() -> {
             HttpURLConnection connection = null;
-            File target = null;
+            File temporary = null;
             try {
                 File directory = new File(getFilesDir(), "global-library");
-                if (!directory.exists() && !directory.mkdirs()) throw new java.io.IOException("Não foi possível criar o armazenamento GLOBAL.");
-                target = new File(directory, id + "." + extension);
-                File temporary = new File(directory, id + "." + extension + ".part");
-                connection = (HttpURLConnection) new URL(globalApiBase() + streamPath).openConnection();
-                connection.setRequestMethod("GET");
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(120000);
-                connection.setRequestProperty("Authorization", "Bearer " + token);
-                int code = connection.getResponseCode();
-                if (code < 200 || code >= 300) throw new java.io.IOException("Download GLOBAL falhou (HTTP " + code + ").");
-                long total = 0L;
-                try (InputStream input = connection.getInputStream();
-                     java.io.OutputStream output = new java.io.BufferedOutputStream(new java.io.FileOutputStream(temporary))) {
-                    byte[] buffer = new byte[64 * 1024];
-                    int read;
-                    while ((read = input.read(buffer)) != -1) {
-                        total += read;
-                        if (total > 160L * 1024L * 1024L) throw new java.io.IOException("A faixa excede o limite de download do player.");
-                        output.write(buffer, 0, read);
-                    }
+                if (!directory.exists() && !directory.mkdirs()) {
+                    throw new java.io.IOException("Não foi possível criar o armazenamento GLOBAL.");
                 }
-                if (total == 0L) throw new java.io.IOException("O arquivo GLOBAL recebido está vazio.");
-                if (target.exists() && !target.delete()) throw new java.io.IOException("Não foi possível atualizar o cache GLOBAL.");
-                if (!temporary.renameTo(target)) throw new java.io.IOException("Não foi possível finalizar o download GLOBAL.");
+                String safeId = id.replaceAll("[^A-Za-z0-9_-]", "_");
+                File target = new File(directory, safeId + "." + extension);
+                temporary = new File(directory, safeId + "." + extension + ".part");
+                Exception lastError = null;
+                boolean downloaded = false;
+
+                for (String token : tokens) {
+                    connection = (HttpURLConnection) new URL(globalApiBase() + streamPath).openConnection();
+                    connection.setRequestMethod("GET");
+                    connection.setConnectTimeout(15000);
+                    connection.setReadTimeout(120000);
+                    connection.setRequestProperty("Authorization", "Bearer " + token);
+                    connection.setRequestProperty("Accept", "audio/mpeg, video/mp4, application/octet-stream");
+                    int code = connection.getResponseCode();
+                    if (code == 401 || code == 403) {
+                        lastError = new java.io.IOException("A sessão não tem acesso a esta faixa (HTTP " + code + ").");
+                        connection.disconnect();
+                        connection = null;
+                        continue;
+                    }
+                    if (code < 200 || code >= 300) {
+                        throw new java.io.IOException("Download GLOBAL falhou (HTTP " + code + ").");
+                    }
+                    long total = 0L;
+                    try (InputStream input = connection.getInputStream();
+                         java.io.OutputStream output = new java.io.BufferedOutputStream(
+                             new java.io.FileOutputStream(temporary, false))) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = input.read(buffer)) != -1) {
+                            total += read;
+                            if (total > 160L * 1024L * 1024L) {
+                                throw new java.io.IOException("A faixa excede o limite de download do player.");
+                            }
+                            output.write(buffer, 0, read);
+                        }
+                    }
+                    if (total == 0L) throw new java.io.IOException("O servidor retornou um arquivo vazio.");
+                    downloaded = true;
+                    break;
+                }
+                if (!downloaded) {
+                    throw lastError == null
+                        ? new java.io.IOException("Nenhuma sessão válida para reproduzir GLOBAL.")
+                        : lastError;
+                }
+                if (target.exists() && !target.delete()) {
+                    throw new java.io.IOException("Não foi possível atualizar o cache GLOBAL.");
+                }
+                if (!temporary.renameTo(target)) {
+                    throw new java.io.IOException("Não foi possível finalizar o download GLOBAL.");
+                }
+
                 File ready = target;
                 handler.post(() -> {
-                    String uri = Uri.fromFile(ready).toString();
-                    int index = musicUris.indexOf(uri);
-                    if (index < 0) { musicUris.add(uri); index = musicUris.size() - 1; }
-                    setMusicStatus("GLOBAL: " + item.optString("name", "Faixa"));
-                    playMusic(index);
+                    try {
+                        String uri = Uri.fromFile(ready).toString();
+                        int index = musicUris.indexOf(uri);
+                        if (index < 0) {
+                            musicUris.add(uri);
+                            index = musicUris.size() - 1;
+                        }
+                        JSONObject metadata = new JSONObject();
+                        metadata.put("title", item.optString("name", "Faixa GLOBAL"));
+                        metadata.put("artist", "Biblioteca compartilhada");
+                        metadata.put("album", "GLOBAL");
+                        metadata.put("hasAudio", "yes");
+                        musicMetadata.put(uri, metadata);
+                        playbackQueue.clear();
+                        playbackQueue.add(uri);
+                        persistMusicPlaylist();
+                        setMusicStatus("GLOBAL · " + item.optString("name", "Faixa"));
+                        playMusic(index);
+                    } catch (Exception error) {
+                        setMusicStatus("A faixa foi baixada, mas não pôde iniciar: " + error.getMessage());
+                    }
                 });
             } catch (Exception error) {
-                handler.post(() -> setMusicStatus("Erro ao reproduzir GLOBAL: " + error.getMessage()));
-            } finally { if (connection != null) connection.disconnect(); }
+                if (temporary != null && temporary.exists()) temporary.delete();
+                String message = error.getMessage() == null ? "erro desconhecido" : error.getMessage();
+                handler.post(() -> setMusicStatus("Erro ao reproduzir GLOBAL: " + message));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
         });
     }
 
@@ -2056,7 +2139,7 @@ public class FloatingPlayerService extends Service {
         if (playlistContainer == null) return;
         playlistContainer.removeAllViews();
         if (musicUris.isEmpty()) {
-            TextView empty = text("Sua lista está vazia. Toque em Adicionar músicas.", 11, Color.rgb(145, 166, 194), false);
+            TextView empty = text("Sua lista está vazia. Toque em Adicionar músicas.", 11, Color.rgb(166, 157, 140), false);
             empty.setPadding(dp(8), dp(14), dp(8), dp(14));
             playlistContainer.addView(empty);
             return;
@@ -2155,7 +2238,7 @@ public class FloatingPlayerService extends Service {
         if (visibleTracks == 0) {
             TextView empty = text(musicSearchQuery.isEmpty()
                 ? "Sua biblioteca está vazia. Adicione uma música para começar."
-                : "Nenhum resultado para essa pesquisa.", 11, Color.rgb(145, 166, 194), false);
+                : "Nenhum resultado para essa pesquisa.", 11, Color.rgb(166, 157, 140), false);
             empty.setPadding(dp(8), dp(14), dp(8), dp(14));
             playlistContainer.addView(empty);
         }
@@ -2386,21 +2469,65 @@ public class FloatingPlayerService extends Service {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("Nome da playlist");
-        new AlertDialog.Builder(this).setTitle("Criar playlist").setView(input)
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setFilters(new android.text.InputFilter[]{
+            new android.text.InputFilter.LengthFilter(48)
+        });
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Nova playlist")
+            .setMessage("Dê um nome para sua coleção.")
+            .setView(input)
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Criar", (dialog, which) -> {
-                String name = input.getText().toString().trim();
-                if (name.isEmpty() || musicPlaylists.containsKey(name)) {
-                    setMusicStatus("Nome vazio ou já utilizado.");
+            .setPositiveButton("Criar playlist", null)
+            .create();
+
+        dialog.setOnShowListener(ignored -> {
+            Button confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            confirm.setOnClickListener(view -> {
+                String name = input.getText() == null ? "" : input.getText().toString().trim();
+                if (name.isEmpty()) {
+                    input.setError("Digite um nome.");
                     return;
                 }
-                musicPlaylists.put(name, new ArrayList<>());
-                persistMusicCollections();
-                setMusicStatus("Playlist criada: " + name);
-                if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
-                    buildPlaylistsModule();
-                } else showPlaylistsDialog();
-            }).show();
+                if (name.length() > 48) {
+                    input.setError("Use até 48 caracteres.");
+                    return;
+                }
+                for (String existing : musicPlaylists.keySet()) {
+                    if (existing.equalsIgnoreCase(name)) {
+                        input.setError("Já existe uma playlist com esse nome.");
+                        return;
+                    }
+                }
+                try {
+                    musicPlaylists.put(name, new ArrayList<>());
+                    persistMusicCollections();
+                    setMusicStatus("Playlist criada: " + name);
+                    dialog.dismiss();
+                    if (playerModuleScreen != null
+                            && playerModuleScreen.getVisibility() == View.VISIBLE) {
+                        buildPlaylistsModule();
+                    } else if (playerLibraryScreen != null
+                            && playerLibraryScreen.getVisibility() == View.VISIBLE) {
+                        renderMusicPlaylist();
+                    }
+                    Toast.makeText(this, "Playlist criada com sucesso.", Toast.LENGTH_SHORT).show();
+                } catch (Exception error) {
+                    android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao criar playlist", error);
+                    input.setError("Não foi possível salvar. Tente novamente.");
+                    setMusicStatus("Falha ao criar playlist: " + error.getMessage());
+                }
+            });
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        input.requestFocus();
     }
 
     private void showPlaylistActions(String name) {
@@ -3020,14 +3147,14 @@ public class FloatingPlayerService extends Service {
             styled.append(visible);
             if (i < lines.length - 1) styled.append('\n');
             if (i == activeLine) {
-                styled.setSpan(new ForegroundColorSpan(Color.rgb(70, 190, 255)),
+                styled.setSpan(new ForegroundColorSpan(Color.rgb(255, 224, 151)),
                     start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                styled.setSpan(new BackgroundColorSpan(Color.rgb(20, 55, 91)),
+                styled.setSpan(new BackgroundColorSpan(Color.rgb(65, 49, 23)),
                     start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 styled.setSpan(new StyleSpan(Typeface.BOLD),
                     start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else if (visible.trim().length() > 0) {
-                styled.setSpan(new ForegroundColorSpan(Color.rgb(190, 201, 218)),
+                styled.setSpan(new ForegroundColorSpan(Color.rgb(221, 215, 199)),
                     start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
@@ -4408,7 +4535,7 @@ public class FloatingPlayerService extends Service {
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
 
-        String[] accentNames = {"Ciano", "Índigo", "Violeta", "Rosa", "Verde", "Laranja"};
+        String[] accentNames = {"Dourado", "Champagne", "Violeta", "Rosa", "Verde", "Âmbar"};
         SeekBar accent = new SeekBar(this);
         accent.setMax(accentNames.length - 1);
         int accentIndex = Math.max(0, Math.min(accentNames.length - 1,
@@ -4520,7 +4647,7 @@ public class FloatingPlayerService extends Service {
         notesInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
             | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        notesInput.setBackground(background(Color.rgb(12, 24, 40), Color.rgb(45, 83, 119), 12));
+        notesInput.setBackground(background(Color.rgb(12, 24, 40), Color.rgb(91, 72, 38), 12));
         notesInput.setText(prefs.getString("floating_notes_text", ""));
         LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(-1, dp(190));
         inputParams.topMargin = dp(8);
