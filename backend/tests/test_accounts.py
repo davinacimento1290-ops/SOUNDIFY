@@ -51,7 +51,7 @@ def test_legacy_account_gets_stable_username_on_migration(client):
     assert logged_in.status_code == 401
     token_row = client.get("/health")
     assert token_row.status_code == 200
-    conn = sqlite3.connect(client.app.state.database_path) if hasattr(client.app.state, "database_path") else None
+    conn = sqlite3.connect(client._transport.app.state.database_path) if hasattr(client._transport.app.state, "database_path") else None
     if conn:
         value = conn.execute("SELECT username FROM users WHERE id='legacy-1'").fetchone()[0]
         conn.close()
