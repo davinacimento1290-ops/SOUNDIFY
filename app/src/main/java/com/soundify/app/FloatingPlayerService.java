@@ -109,6 +109,9 @@ public class FloatingPlayerService extends Service {
     private LinearLayout playerModuleScreen;
     private LinearLayout playlistContainer;
     private TextView musicStatus;
+    private TextView homePlaybackTitle;
+    private TextView homePlaybackSubtitle;
+    private Button homePlaybackButton;
     private TextView nowPlayingTitle;
     private TextView nowPlayingSubtitle;
     private View nowPlayingGestureSurface;
@@ -602,7 +605,40 @@ public class FloatingPlayerService extends Service {
         playerHome.addView(playerHeading, new LinearLayout.LayoutParams(-1, dp(34)));
         TextView playerHint = text("Reprodução, coleções e ferramentas em um só lugar.", 11,
             Color.rgb(166, 157, 140), false);
-        playerHome.addView(playerHint, new LinearLayout.LayoutParams(-1, dp(34)));
+        playerHome.addView(playerHint, new LinearLayout.LayoutParams(-1, dp(30)));
+
+        LinearLayout homeNowPlaying = new LinearLayout(this);
+        homeNowPlaying.setGravity(Gravity.CENTER_VERTICAL);
+        homeNowPlaying.setPadding(dp(11), dp(9), dp(10), dp(9));
+        homeNowPlaying.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(Color.rgb(91, 72, 38)),
+            background(Color.rgb(25, 23, 18), Color.rgb(91, 72, 38), 16), null));
+        LinearLayout.LayoutParams homeNowPlayingParams =
+            new LinearLayout.LayoutParams(-1, dp(68));
+        homeNowPlayingParams.topMargin = dp(7);
+        homeNowPlayingParams.bottomMargin = dp(8);
+        playerHome.addView(homeNowPlaying, homeNowPlayingParams);
+        TextView homeMusicGlyph = text("♫", 24, Color.rgb(240, 217, 155), true);
+        homeMusicGlyph.setGravity(Gravity.CENTER);
+        homeMusicGlyph.setBackground(background(Color.rgb(48, 38, 21),
+            Color.rgb(111, 87, 43), 12));
+        homeNowPlaying.addView(homeMusicGlyph, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        LinearLayout homeNowPlayingText = new LinearLayout(this);
+        homeNowPlayingText.setOrientation(LinearLayout.VERTICAL);
+        homeNowPlayingText.setGravity(Gravity.CENTER_VERTICAL);
+        homeNowPlayingText.setPadding(dp(10), 0, dp(5), 0);
+        homePlaybackTitle = text("Nada tocando ainda", 12, Color.WHITE, true);
+        homePlaybackTitle.setMaxLines(1);
+        homePlaybackSubtitle = text("Sua próxima faixa aparece aqui", 10,
+            Color.rgb(166, 157, 140), false);
+        homePlaybackSubtitle.setMaxLines(1);
+        homeNowPlayingText.addView(homePlaybackTitle, new LinearLayout.LayoutParams(-1, dp(22)));
+        homeNowPlayingText.addView(homePlaybackSubtitle, new LinearLayout.LayoutParams(-1, dp(20)));
+        homeNowPlaying.addView(homeNowPlayingText, new LinearLayout.LayoutParams(0, -1, 1));
+        homePlaybackButton = button("▶");
+        homePlaybackButton.setMinWidth(dp(42));
+        homePlaybackButton.setOnClickListener(v -> toggleMusicPlayback());
+        homeNowPlaying.addView(homePlaybackButton, new LinearLayout.LayoutParams(dp(46), dp(44)));
 
         // Atalho persistente de repetição na central do player flutuante.
         Button floatingRepeatButton = button(repeatMode == 2 ? "↻  REPETIR FAIXA: ATIVO"
@@ -691,7 +727,7 @@ public class FloatingPlayerService extends Service {
         nowPlayingCard.setGravity(Gravity.CENTER_VERTICAL);
         nowPlayingCard.setPadding(dp(12), dp(8), dp(12), dp(8));
         nowPlayingCard.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(214, 177, 92)),
-            background(Color.rgb(27, 24, 18), Color.rgb(44, 108, 151), 16), null));
+            background(Color.rgb(27, 24, 18), Color.rgb(111, 87, 43), 16), null));
         nowPlayingCard.setElevation(dp(3));
         LinearLayout.LayoutParams nowPlayingParams = new LinearLayout.LayoutParams(-1, dp(72));
         nowPlayingParams.topMargin = dp(8);
@@ -826,9 +862,9 @@ public class FloatingPlayerService extends Service {
         musicSearchInput.setTextSize(12);
         musicSearchInput.setHint("Pesquisar por música, artista ou álbum");
         musicSearchInput.setTextColor(Color.WHITE);
-        musicSearchInput.setHintTextColor(Color.rgb(125, 145, 170));
+        musicSearchInput.setHintTextColor(Color.rgb(166, 157, 140));
         musicSearchInput.setPadding(dp(12), 0, dp(12), 0);
-        musicSearchInput.setBackground(background(Color.rgb(14, 27, 45), Color.rgb(37, 57, 82), 10));
+        musicSearchInput.setBackground(background(Color.rgb(24, 23, 20), Color.rgb(58, 47, 29), 10));
         playerLibraryScreen.addView(musicSearchInput, new LinearLayout.LayoutParams(-1, dp(42)));
         musicSearchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
@@ -910,9 +946,14 @@ public class FloatingPlayerService extends Service {
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
             tile.setPadding(dp(3), dp(5), dp(3), dp(5));
-            tile.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(214, 177, 92)),
-                background(Color.rgb(24, 23, 20), Color.rgb(91, 72, 38), 14), null));
-            tile.setElevation(dp(2));
+            GradientDrawable tileSurface = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(35, 30, 21), Color.rgb(20, 19, 17)});
+            tileSurface.setCornerRadius(dp(15));
+            tileSurface.setStroke(dp(1), Color.rgb(75, 61, 35));
+            tile.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(91, 72, 38)),
+                tileSurface, null));
+            tile.setElevation(dp(3));
             tile.setClickable(true);
             tile.setFocusable(true);
             LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, -1, 1);
@@ -1289,7 +1330,7 @@ public class FloatingPlayerService extends Service {
         TextView status = text("Módulo não reconhecido. Volte à central e selecione uma função disponível.",
             12, Color.rgb(166, 157, 140), false);
         status.setPadding(dp(10), dp(12), dp(10), dp(12));
-        status.setBackground(background(Color.rgb(14, 27, 45), Color.rgb(37, 57, 82), 12));
+        status.setBackground(background(Color.rgb(24, 23, 20), Color.rgb(58, 47, 29), 12));
         playerModuleScreen.addView(status, new LinearLayout.LayoutParams(-1, -2));
         playerModuleScreen.setVisibility(View.VISIBLE);
     }
@@ -2201,7 +2242,7 @@ public class FloatingPlayerService extends Service {
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(dp(7), dp(4), dp(8), dp(4));
-            item.setBackground(background(Color.rgb(14, 27, 45), Color.rgb(37, 57, 82), 10));
+            item.setBackground(background(Color.rgb(24, 23, 20), Color.rgb(58, 47, 29), 10));
             ImageView cover = new ImageView(this);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
             LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(dp(44), dp(44));
@@ -2215,7 +2256,7 @@ public class FloatingPlayerService extends Service {
             }
             if (cover.getDrawable() == null) {
                 cover.setImageResource(android.R.drawable.ic_media_play);
-                cover.setBackgroundColor(Color.rgb(24, 43, 66));
+                cover.setBackgroundColor(Color.rgb(31, 28, 21));
             }
             item.addView(cover, coverParams);
             TextView itemText = text(label, 12, index == currentMusicIndex ? Color.rgb(214, 177, 92) : Color.WHITE, index == currentMusicIndex);
@@ -2884,11 +2925,11 @@ public class FloatingPlayerService extends Service {
         lyricsEnglishTab.setOnClickListener(v -> selectLyricsLanguage("en"));
         updateLyricsLanguageTabs();
         lyricsTimingLabel = text("00:00 / 00:00  ·  AGUARDANDO REPRODUÇÃO", 10,
-            Color.rgb(160, 190, 220), true);
+            Color.rgb(204, 193, 164), true);
         playerModuleScreen.addView(lyricsTimingLabel, new LinearLayout.LayoutParams(-1, dp(24)));
 
         TextView captionLabel = text("LEGENDA · O ÁUDIO ORIGINAL CONTINUA TOCANDO", 10,
-            Color.rgb(191, 219, 254), true);
+            Color.rgb(242, 225, 184), true);
         captionLabel.setPadding(dp(2), dp(6), dp(2), dp(5));
         playerModuleScreen.addView(captionLabel);
         lyricsScroll = new ScrollView(this);
@@ -2896,7 +2937,7 @@ public class FloatingPlayerService extends Service {
         lyricsDisplay = text("A letra sincronizada aparecerá aqui durante a reprodução.", 16,
             Color.WHITE, true);
         lyricsDisplay.setPadding(dp(13), dp(14), dp(13), dp(14));
-        lyricsDisplay.setBackground(background(Color.rgb(12, 18, 30), Color.rgb(18, 29, 47), 12));
+        lyricsDisplay.setBackground(background(Color.rgb(15, 15, 14), Color.rgb(29, 26, 20), 12));
         lyricsDisplay.setLineSpacing(dp(7), 1.0f);
         lyricsDisplay.setIncludeFontPadding(false);
         lyricsScroll.addView(lyricsDisplay);
@@ -2906,13 +2947,13 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.addView(lyricsScroll, lyricsParams);
 
         TextView translationInfo = text("A tradução normal é processada no aparelho, sem token e sem alterar a música em inglês. Os timestamps LRC são preservados.", 11,
-            Color.rgb(170, 190, 215), false);
+            Color.rgb(190, 180, 154), false);
         playerModuleScreen.addView(translationInfo, new LinearLayout.LayoutParams(-1, -2));
 
         EditText editor = new EditText(this);
         editor.setTextSize(12);
         editor.setTextColor(Color.WHITE);
-        editor.setHintTextColor(Color.rgb(125, 145, 170));
+        editor.setHintTextColor(Color.rgb(166, 157, 140));
         editor.setGravity(Gravity.TOP | Gravity.START);
         editor.setMinLines(3);
         editor.setMaxLines(7);
@@ -2947,7 +2988,7 @@ public class FloatingPlayerService extends Service {
         EditText tokenInput = new EditText(this);
         tokenInput.setSingleLine(true);
         tokenInput.setTextColor(Color.WHITE);
-        tokenInput.setHintTextColor(Color.rgb(125, 145, 170));
+        tokenInput.setHintTextColor(Color.rgb(166, 157, 140));
         tokenInput.setHint("Token Hugging Face (armazenado criptografado)");
         tokenInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
             | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -2969,7 +3010,7 @@ public class FloatingPlayerService extends Service {
             }
         });
         TextView singingInfo = text("Limite de upload do Soundverse: 60 MiB (62.914.560 bytes) por arquivo. O provedor ainda não está integrado/validado; nenhum áudio será enviado sem sua confirmação explícita.", 11,
-            Color.rgb(170, 190, 215), false);
+            Color.rgb(190, 180, 154), false);
         LinearLayout.LayoutParams singingInfoParams = new LinearLayout.LayoutParams(-1, -2);
         singingInfoParams.topMargin = dp(5);
         playerModuleScreen.addView(singingInfo, singingInfoParams);
@@ -3026,10 +3067,10 @@ public class FloatingPlayerService extends Service {
 
     private void styleLyricsTab(Button tab, boolean selected) {
         if (tab == null) return;
-        tab.setTextColor(selected ? Color.WHITE : Color.rgb(170, 190, 210));
-        tab.setBackground(background(selected ? Color.rgb(20, 91, 135)
-            : Color.rgb(14, 27, 45), selected ? Color.rgb(75, 190, 245)
-            : Color.rgb(37, 57, 82), 12));
+        tab.setTextColor(selected ? Color.WHITE : Color.rgb(190, 180, 154));
+        tab.setBackground(background(selected ? Color.rgb(87, 65, 29)
+            : Color.rgb(24, 23, 20), selected ? Color.rgb(242, 214, 138)
+            : Color.rgb(58, 47, 29), 12));
         tab.setElevation(selected ? dp(3) : 0);
     }
 
@@ -3203,6 +3244,23 @@ public class FloatingPlayerService extends Service {
         if (message != null) setMusicStatus(message);
         if (musicPlayButton != null) {
             musicPlayButton.setText(musicPlayer != null && musicPlayer.isPlaying() ? "Ⅱ  Pausar" : "▶  Reproduzir");
+        }
+        if (homePlaybackTitle != null) {
+            if (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
+                String homeUri = musicUris.get(currentMusicIndex);
+                JSONObject homeMetadata = metadataFor(homeUri);
+                homePlaybackTitle.setText(trackTitle(homeUri));
+                String homeArtist = homeMetadata.optString("artist", "").trim();
+                homePlaybackSubtitle.setText((homeArtist.isEmpty() ? "Biblioteca Soundify" : homeArtist)
+                    + (musicPlayer != null && musicPlayer.isPlaying() ? "  ·  Tocando" : "  ·  Pausado"));
+                if (homePlaybackButton != null) {
+                    homePlaybackButton.setText(musicPlayer != null && musicPlayer.isPlaying() ? "Ⅱ" : "▶");
+                }
+            } else {
+                homePlaybackTitle.setText("Nada tocando ainda");
+                homePlaybackSubtitle.setText("Sua próxima faixa aparece aqui");
+                if (homePlaybackButton != null) homePlaybackButton.setText("▶");
+            }
         }
         if (nowPlayingTitle != null) {
             if (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
@@ -4053,7 +4111,7 @@ public class FloatingPlayerService extends Service {
         quota.setProgress((int) Math.min(1000L, stats.usedBytes * 1000L / LocalMusicVault.MAX_BYTES));
         playerModuleScreen.addView(quota, new LinearLayout.LayoutParams(-1, dp(12)));
         TextView details = text(stats.tracks + " arquivo(s) na biblioteca e na lixeira. Espaço livre no dispositivo: "
-            + formatStorageBytes(stats.freeBytes) + ".", 11, Color.rgb(180, 198, 220), false);
+            + formatStorageBytes(stats.freeBytes) + ".", 11, Color.rgb(210, 201, 181), false);
         details.setPadding(0, dp(8), 0, dp(10));
         playerModuleScreen.addView(details);
 
@@ -4489,7 +4547,7 @@ public class FloatingPlayerService extends Service {
         addGesturePreference(prefs, "gesture_swipe_down_minimize", "Deslizar para baixo minimiza o painel", true);
         addGesturePreference(prefs, "mix_with_other_apps", "Misturar áudio com jogos e outros aplicativos", true);
         TextView note = text("Quando a mistura estiver desativada, o SOUNDIFY solicitará foco de áudio e respeitará pausas e redução de volume do Android.", 11,
-            Color.rgb(170, 190, 215), false);
+            Color.rgb(190, 180, 154), false);
         note.setPadding(dp(8), dp(10), dp(8), dp(10));
         playerModuleScreen.addView(note);
         Button clear = button("Apagar histórico de reprodução");
@@ -4647,7 +4705,7 @@ public class FloatingPlayerService extends Service {
         notesInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
             | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        notesInput.setBackground(background(Color.rgb(12, 24, 40), Color.rgb(91, 72, 38), 12));
+        notesInput.setBackground(background(Color.rgb(18, 17, 15), Color.rgb(91, 72, 38), 12));
         notesInput.setText(prefs.getString("floating_notes_text", ""));
         LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(-1, dp(190));
         inputParams.topMargin = dp(8);
@@ -4729,7 +4787,7 @@ public class FloatingPlayerService extends Service {
         private byte[] waveform = new byte[0];
         VisualizerBarsView(Context context) {
             super(context);
-            setBackground(background(Color.rgb(7, 15, 29), Color.rgb(37, 83, 119), 14));
+            setBackground(background(Color.rgb(10, 10, 9), Color.rgb(83, 66, 37), 14));
         }
         void setWaveform(byte[] value) { waveform = value == null ? new byte[0] : value; invalidate(); }
         @Override protected void onDraw(Canvas canvas) {
