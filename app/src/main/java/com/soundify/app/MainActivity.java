@@ -20,6 +20,11 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (!SessionStore.hasToken(this)) {
+            startActivity(new Intent(this, AccountActivity.class));
+            finish();
+            return;
+        }
         int acceptedVersion = getSharedPreferences(TermsOfUseActivity.PREFS, MODE_PRIVATE)
                 .getInt(TermsOfUseActivity.KEY_ACCEPTED_VERSION, 0);
         if (acceptedVersion >= TermsOfUseActivity.TERMS_VERSION) {
@@ -53,6 +58,15 @@ public final class MainActivity extends Activity {
         subtitle.setTextSize(14);
         subtitle.setGravity(Gravity.CENTER);
         root.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(72)));
+
+        Button account = new Button(this);
+        account.setText("MINHA CONTA  ·  SAIR");
+        account.setOnClickListener(v -> {
+            SessionStore.clear(this);
+            startActivity(new Intent(this, AccountActivity.class));
+            finish();
+        });
+        root.addView(account, new LinearLayout.LayoutParams(-1, dp(48)));
 
         Button arcade = new Button(this);
         arcade.setText("🎮  SOUNDIFY ARCADE");
