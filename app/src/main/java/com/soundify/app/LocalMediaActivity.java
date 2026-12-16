@@ -47,6 +47,9 @@ public final class LocalMediaActivity extends Activity {
     private TextView nowPlaying;
     private TextView playPause;
     private TextView timeLabel;
+    private Button repeatButton;
+    // 0 = off, 1 = repeat list, 2 = repeat current track.
+    private int repeatMode = 0;
     private SeekBar seekBar;
     private SurfaceView videoSurface;
     private boolean userSeeking;
@@ -77,7 +80,19 @@ public final class LocalMediaActivity extends Activity {
                 playPause.setText(isPlaying ? "PAUSAR" : "REPRODUZIR");
             }
             @Override public void onPlaybackStateChanged(int playbackState) {
-                if (playbackState == Player.STATE_ENDED) playNext();
+                if (playbackState == Player.STATE_ENDED) {
+                    if (repeatMode == 2 && player != null) {
+                        player.seekTo(0L);
+                        player.play();
+                    } else if (repeatMode == 1) {
+                        playNext();
+                    } else if (currentIndex >= 0 && currentIndex + 1 < tracks.size()) {
+                        playIndex(currentIndex + 1);
+                    } else {
+                        playPause.setText("REPRODUZIR");
+                        status.setText("Fim da reprodução.");
+                    }
+                }
             }
         });
         handler.post(progressUpdater);
@@ -124,6 +139,14 @@ public final class LocalMediaActivity extends Activity {
         next.setOnClickListener(v -> playNext());
         controls.addView(next, new LinearLayout.LayoutParams(0, dp(48), 1));
         root.addView(controls);
+
+        repeatButton = new Button(this);
+        updateRepeatButton();
+        repeatButton.setOnClickListener(v -> {
+            repeatMode = (repeatMode + 1) % 3;
+            updateRepeatButton();
+        });
+        root.addView(repeatButton, matchWrapWithMargins(0, dp(6), 0, dp(4)));
 
         seekBar = new SeekBar(this);
         seekBar.setMax(1000);
@@ -237,6 +260,13 @@ public final class LocalMediaActivity extends Activity {
         status.setText(found.size() + " arquivo(s) encontrado(s): " + audio + " MP3 e " + video + " MP4."
                 + (found.size() >= MAX_FILES ? " Limite de leitura atingido." : ""));
         if (found.isEmpty()) status.setText("Nenhum MP3 ou MP4 encontrado nesta pasta.");
+    }
+
+    private void updateRepeatButton() {
+        if (repeatButton == null) return;
+        repeatButton.setText(repeatMode == 0 ? "↻  REPETIR: DESLIGADO"
+                : repeatMode == 1 ? "↻  REPETIR: LISTA" : "↻  REPETIR: MÚSICA ATUAL");
+        repeatButton.setAllCaps(false);
     }
 
     private void playIndex(int index) {
