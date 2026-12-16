@@ -25,7 +25,7 @@ import java.util.concurrent.Executors;
 
 public final class AccountActivity extends Activity {
     private final ExecutorService network = Executors.newSingleThreadExecutor();
-    private EditText usernameInput, passwordInput;
+    private EditText emailInput, passwordInput;
     private TextView heading, hint;
     private Button action, switchMode;
     private boolean creating = false;
@@ -64,14 +64,14 @@ public final class AccountActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         root.addView(hint, params(-1, dp(54)));
 
-        usernameInput = new EditText(this);
-        usernameInput.setSingleLine(true);
-        usernameInput.setHint("Nome de usuário");
-        usernameInput.setTextColor(Color.WHITE);
-        usernameInput.setHintTextColor(0xFF8193AA);
-        usernameInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        usernameInput.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF38BDF8));
-        root.addView(usernameInput, params(-1, dp(56)));
+        emailInput = new EditText(this);
+        emailInput.setSingleLine(true);
+        emailInput.setHint("E-mail");
+        emailInput.setTextColor(Color.WHITE);
+        emailInput.setHintTextColor(0xFF8193AA);
+        emailInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        emailInput.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF38BDF8));
+        root.addView(emailInput, params(-1, dp(56)));
 
         passwordInput = new EditText(this);
         passwordInput.setSingleLine(true);
@@ -98,7 +98,7 @@ public final class AccountActivity extends Activity {
         root.addView(switchMode, params(-1, dp(48)));
 
         TextView rules = new TextView(this);
-        rules.setText("Use um nome único com 3 a 20 caracteres (letras, números ou _). A senha deve ter pelo menos 10 caracteres. Guarde seus dados para entrar novamente.");
+        rules.setText("Use um e-mail válido. A senha deve ter de 10 a 128 caracteres. Guarde seus dados para entrar novamente.");
         rules.setTextColor(0xFF8193AA);
         rules.setTextSize(12);
         rules.setGravity(Gravity.CENTER);
@@ -112,17 +112,17 @@ public final class AccountActivity extends Activity {
 
     private void updateMode() {
         heading.setText(creating ? "Criar sua conta" : "Entrar na sua conta");
-        hint.setText(creating ? "Crie seu perfil para acessar sua biblioteca em qualquer instalação." : "Entre com seu nome de usuário e senha.");
+        hint.setText(creating ? "Crie seu perfil para acessar sua biblioteca em qualquer instalação." : "Entre com seu e-mail e senha.");
         action.setText(creating ? "CRIAR CONTA" : "ENTRAR");
         switchMode.setText(creating ? "Já tenho uma conta · Entrar" : "Ainda não tenho conta · Criar");
     }
 
     private void submit() {
         if (busy) return;
-        String username = usernameInput.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+        String email = emailInput.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
         String password = passwordInput.getText().toString();
-        if (!username.matches("[a-z0-9_]{3,20}")) {
-            usernameInput.setError("Use 3 a 20 letras, números ou _.");
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            emailInput.setError("Informe um e-mail válido.");
             return;
         }
         if (password.length() < 10 || password.length() > 128) {
@@ -146,7 +146,7 @@ public final class AccountActivity extends Activity {
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 JSONObject payload = new JSONObject();
-                payload.put("username", username);
+                payload.put("email", email);
                 payload.put("password", password);
                 byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
                 connection.setFixedLengthStreamingMode(bytes.length);
