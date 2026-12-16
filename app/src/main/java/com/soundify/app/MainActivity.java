@@ -28,11 +28,11 @@ public final class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
         root.setPadding(dp(28), dp(32), dp(28), dp(32));
-        root.setBackgroundColor(0xFF070D19);
+        root.setBackgroundColor(0xFF090909);
 
         TextView brand = new TextView(this);
         brand.setText("SOUNDIFY");
-        brand.setTextColor(0xFF38BDF8);
+        brand.setTextColor(0xFFFACC15);
         brand.setTextSize(32);
         brand.setGravity(Gravity.CENTER);
         brand.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -40,7 +40,7 @@ public final class MainActivity extends Activity {
 
         TextView subtitle = new TextView(this);
         subtitle.setText("Seu espaço de música. Biblioteca, playlists e controles flutuantes.");
-        subtitle.setTextColor(0xFFB8C7DA);
+        subtitle.setTextColor(0xFFD4D4D4);
         subtitle.setTextSize(14);
         subtitle.setGravity(Gravity.CENTER);
         root.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(72)));
@@ -52,7 +52,7 @@ public final class MainActivity extends Activity {
         root.addView(localLibrary, new LinearLayout.LayoutParams(-1, dp(56)));
 
         permissionStatus = new TextView(this);
-        permissionStatus.setTextColor(0xFFCBD5E1);
+        permissionStatus.setTextColor(0xFFE5E5E5);
         permissionStatus.setTextSize(13);
         permissionStatus.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, dp(54));
@@ -65,7 +65,7 @@ public final class MainActivity extends Activity {
 
         TextView note = new TextView(this);
         note.setText("A autorização de sobreposição é controlada pelo Android. O painel só inicia após sua confirmação.");
-        note.setTextColor(0xFF8193AA);
+        note.setTextColor(0xFFA3A3A3);
         note.setTextSize(12);
         note.setGravity(Gravity.CENTER);
         root.addView(note, new LinearLayout.LayoutParams(-1, dp(68)));
