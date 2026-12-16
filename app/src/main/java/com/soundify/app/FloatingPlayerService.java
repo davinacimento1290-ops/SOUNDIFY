@@ -2131,8 +2131,10 @@ public class FloatingPlayerService extends Service {
                 playbackQueue.addAll(musicUris);
                 playMusic(index);
             });
+            item.setLongClickable(true);
             item.setOnLongClickListener(v -> {
-                showTrackOptions(index);
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                showTrackOptionsForUri(uri);
                 return true;
             });
         }
@@ -2145,19 +2147,34 @@ public class FloatingPlayerService extends Service {
         }
     }
 
-    private void showTrackOptions(int index) {
-        if (index < 0 || index >= musicUris.size()) return;
-        new AlertDialog.Builder(this)
-            .setTitle(trackTitle(musicUris.get(index)))
-            .setItems(new String[]{"Editar informações", "Selecionar capa pela galeria",
-                "Adicionar/remover dos favoritos", "Adicionar a uma playlist", "Mover para a lixeira"}, (dialog, choice) -> {
-                String uri = musicUris.get(index);
-                if (choice == 0) showEditMusicMetadata(index);
-                else if (choice == 1) requestMusicCover(uri);
-                else if (choice == 2) toggleFavorite(uri);
-                else if (choice == 3) showAddTrackToPlaylist(uri);
-                else moveTrackToTrash(index);
-            }).show();
+    private void showTrackOptionsForUri(String uri) {
+        if (uri == null || !musicUris.contains(uri)) return;
+        try {
+            new AlertDialog.Builder(this)
+                .setTitle(trackTitle(uri))
+                .setItems(new String[]{"Editar informações", "Selecionar capa pela galeria",
+                    "Adicionar/remover dos favoritos", "Adicionar a uma playlist", "Mover para a lixeira"},
+                    (dialog, choice) -> {
+                        int currentIndex = musicUris.indexOf(uri);
+                        if (currentIndex < 0) {
+                            setMusicStatus("Essa música não está mais na biblioteca.");
+                            return;
+                        }
+                        try {
+                            if (choice == 0) showEditMusicMetadata(currentIndex);
+                            else if (choice == 1) requestMusicCover(uri);
+                            else if (choice == 2) toggleFavorite(uri);
+                            else if (choice == 3) showAddTrackToPlaylist(uri);
+                            else if (choice == 4) moveTrackToTrash(currentIndex);
+                        } catch (RuntimeException error) {
+                            setMusicStatus("Não foi possível executar essa opção. A biblioteca foi preservada.");
+                        }
+                    })
+                .setNegativeButton("Cancelar", null)
+                .show();
+        } catch (RuntimeException error) {
+            setMusicStatus("Não foi possível abrir as opções da música. Tente novamente.");
+        }
     }
 
     private File fileFromMusicUri(String uri) {
