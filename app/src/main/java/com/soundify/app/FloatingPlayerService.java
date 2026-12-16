@@ -3,8 +3,6 @@ package com.soundify.app;
 // SOUNDIFY music player: floating tab and background audio playback.
 
 import android.app.AlertDialog;
-import android.animation.ValueAnimator;
-import android.view.animation.DecelerateInterpolator;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -42,7 +40,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Build;
@@ -479,8 +476,7 @@ public class FloatingPlayerService extends Service {
         b.setTextColor(Color.rgb(255, 232, 235));
         b.setMinHeight(dp(44));
         b.setPadding(dp(12), dp(5), dp(12), dp(5));
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(100, 42, 53)),
-            background(Color.rgb(27, 25, 20), Color.rgb(116, 91, 43), 13), null));
+        b.setBackground(background(Color.rgb(27, 20, 24), Color.rgb(94, 43, 54), 13));
         return b;
     }
 
@@ -599,9 +595,7 @@ public class FloatingPlayerService extends Service {
         LinearLayout homeNowPlaying = new LinearLayout(this);
         homeNowPlaying.setGravity(Gravity.CENTER_VERTICAL);
         homeNowPlaying.setPadding(dp(11), dp(9), dp(10), dp(9));
-        homeNowPlaying.setBackground(new RippleDrawable(
-            ColorStateList.valueOf(Color.rgb(99, 37, 52)),
-            background(Color.rgb(25, 23, 18), Color.rgb(99, 37, 52), 16), null));
+        homeNowPlaying.setBackground(background(Color.rgb(27, 19, 24), Color.rgb(83, 42, 52), 16));
         LinearLayout.LayoutParams homeNowPlayingParams =
             new LinearLayout.LayoutParams(-1, dp(68));
         homeNowPlayingParams.topMargin = dp(7);
@@ -715,8 +709,7 @@ public class FloatingPlayerService extends Service {
         nowPlayingCard.setOrientation(LinearLayout.HORIZONTAL);
         nowPlayingCard.setGravity(Gravity.CENTER_VERTICAL);
         nowPlayingCard.setPadding(dp(12), dp(8), dp(12), dp(8));
-        nowPlayingCard.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(255, 77, 98)),
-            background(Color.rgb(27, 24, 18), Color.rgb(112, 43, 57), 16), null));
+        nowPlayingCard.setBackground(background(Color.rgb(26, 19, 24), Color.rgb(93, 43, 55), 16));
         nowPlayingCard.setElevation(dp(3));
         LinearLayout.LayoutParams nowPlayingParams = new LinearLayout.LayoutParams(-1, dp(72));
         nowPlayingParams.topMargin = dp(8);
@@ -924,7 +917,7 @@ public class FloatingPlayerService extends Service {
     private void addPlayerModuleRow(LinearLayout parent, String[] icons, String[] labels, String[] modules) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(94));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(82));
         rowParams.topMargin = dp(5);
         parent.addView(row, rowParams);
         for (int i = 0; i < labels.length; i++) {
@@ -4664,8 +4657,7 @@ public class FloatingPlayerService extends Service {
 
     private void animateScreenIn(View view) {
         if (view == null) return;
-        view.animate().cancel();
-        view.setAlpha(1f);
+                view.setAlpha(1f);
         view.setTranslationY(0f);
     }
 
