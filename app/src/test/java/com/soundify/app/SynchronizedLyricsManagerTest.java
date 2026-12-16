@@ -36,14 +36,14 @@ public class SynchronizedLyricsManagerTest {
 
     @Test public void appliesPositiveLrcOffsetToTimestamps() {
         SynchronizedLyricsManager.Timeline timeline = SynchronizedLyricsManager.parse(
-            "[offset:+500]\\n[00:01.00]Linha deslocada");
+            "[offset:+500]\n[00:01.00]Linha deslocada");
         assertEquals(-1, timeline.findActiveLine(1499L));
         assertEquals(1, timeline.findActiveLine(1500L));
     }
 
     @Test public void appliesNegativeOffsetWithoutNegativeTimelineValues() {
         SynchronizedLyricsManager.Timeline timeline = SynchronizedLyricsManager.parse(
-            "[offset:-1500]\\n[00:01,50]Linha ajustada");
+            "[offset:-1500]\n[00:01,50]Linha ajustada");
         assertEquals(1, timeline.findActiveLine(0L));
     }
 }
