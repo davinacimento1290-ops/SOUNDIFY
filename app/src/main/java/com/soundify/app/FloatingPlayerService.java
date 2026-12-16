@@ -974,9 +974,9 @@ public class FloatingPlayerService extends Service {
                 if (code < 200 || code >= 300) throw new IllegalStateException("Catálogo GLOBAL indisponível (HTTP " + code + ").");
                 JSONObject response = new JSONObject(body.toString());
                 JSONArray items = response.optJSONArray("items");
-                runOnUiThread(() -> renderGlobalCatalog(tracks, status, items == null ? new JSONArray() : items));
+                handler.post(() -> renderGlobalCatalog(tracks, status, items == null ? new JSONArray() : items));
             } catch (Exception error) {
-                runOnUiThread(() -> status.setText("Falha ao carregar GLOBAL: " + error.getMessage()));
+                handler.post(() -> status.setText("Falha ao carregar GLOBAL: " + error.getMessage()));
             } finally { if (connection != null) connection.disconnect(); }
         });
     }
