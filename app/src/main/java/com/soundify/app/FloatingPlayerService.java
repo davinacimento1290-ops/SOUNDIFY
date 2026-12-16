@@ -595,6 +595,10 @@ public class FloatingPlayerService extends Service {
             new String[]{"Histórico", "Temporizador", "Configurações"},
             new String[]{"history", "timer", "settings"});
         addPlayerModuleRow(playerHome,
+            new String[]{"✎"},
+            new String[]{"Anotações"},
+            new String[]{"notes"});
+        addPlayerModuleRow(playerHome,
             new String[]{"🛡"},
             new String[]{"Proteção local"},
             new String[]{"storage"});
@@ -958,6 +962,12 @@ public class FloatingPlayerService extends Service {
         }
         if ("timer".equals(module)) {
             buildSleepTimerModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+            return;
+        }
+        if ("notes".equals(module)) {
+            buildNotesModule();
             playerModuleScreen.setVisibility(View.VISIBLE);
             animateScreenIn(playerModuleScreen);
             return;
@@ -4167,6 +4177,42 @@ public class FloatingPlayerService extends Service {
         view.setAlpha(0f);
         view.setTranslationY(dp(8));
         view.animate().alpha(1f).translationY(0f).setDuration(170L).start();
+    }
+
+    private void buildNotesModule() {
+        playerModuleScreen.removeAllViews();
+        addModuleBackButton();
+        playerModuleScreen.addView(text("ANOTAÇÕES", 15,
+            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
+        playerModuleScreen.addView(text("Suas notas são salvas automaticamente neste aparelho.",
+            11, Color.rgb(190, 205, 225), false),
+            new LinearLayout.LayoutParams(-1, dp(34)));
+
+        SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+        EditText notesInput = new EditText(this);
+        notesInput.setTextColor(Color.WHITE);
+        notesInput.setHintTextColor(Color.rgb(130, 150, 175));
+        notesInput.setHint("Digite suas anotações aqui…");
+        notesInput.setTextSize(14);
+        notesInput.setGravity(Gravity.TOP | Gravity.START);
+        notesInput.setMinLines(5);
+        notesInput.setMaxLines(12);
+        notesInput.setPadding(dp(12), dp(10), dp(12), dp(10));
+        notesInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        notesInput.setBackground(background(Color.rgb(12, 24, 40), Color.rgb(45, 83, 119), 12));
+        notesInput.setText(prefs.getString("floating_notes_text", ""));
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(-1, dp(190));
+        inputParams.topMargin = dp(8);
+        playerModuleScreen.addView(notesInput, inputParams);
+        notesInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
+                prefs.edit().putString("floating_notes_text", value == null ? "" : value.toString()).apply();
+            }
+            @Override public void afterTextChanged(Editable value) { }
+        });
     }
 
     private void buildVisualizerModule() {
