@@ -25,34 +25,28 @@ public final class TermsOfUseActivity extends Activity {
 
     private static final String TERMS_TEXT =
         "1. SOBRE O SOUNDIFY\n" +
-        "O SOUNDIFY é um aplicativo de reprodução e organização de mídia, com recursos como biblioteca local, playlists, controles de reprodução, letras e ferramentas auxiliares. Os recursos podem mudar entre versões.\n\n" +
+        "O SOUNDIFY é um aplicativo de reprodução e organização de mídia, com biblioteca local, coleções, favoritos, fila de reprodução, letras sincronizadas e ferramentas do player. Os recursos disponíveis dependem da versão instalada.\n\n" +
 
-        "2. ACEITAÇÃO E IDADE\n" +
-        "Ao marcar a caixa e selecionar “ACEITAR E CONTINUAR”, você confirma que leu e concorda com estes termos. Se você não tiver idade legal para aceitar contratos em seu local, peça a um responsável legal que leia e autorize o uso. Não use o aplicativo se não concordar.\n\n" +
+        "2. CONTA E ACESSO\n" +
+        "A conta Soundify utiliza nome de usuário e senha. O acesso DONO possui autenticação administrativa separada. Somente o proprietário autorizado pode publicar, renomear ou excluir arquivos da biblioteca compartilhada.\n\n" +
 
         "3. ARQUIVOS E DIREITOS AUTORAIS\n" +
-        "Você é responsável pelos arquivos de áudio, vídeo, letras e demais conteúdos que importar, reproduzir, editar ou enviar. Use somente conteúdos que possua ou tenha autorização para utilizar. O SOUNDIFY não concede licença sobre músicas ou gravações de terceiros e não autoriza distribuição ou compartilhamento ilegal.\n\n" +
+        "Você é responsável pelos arquivos de áudio, vídeo e letras que importar, reproduzir ou enviar. Use somente conteúdos que possua ou tenha autorização para utilizar. O SOUNDIFY não concede licença sobre músicas ou gravações de terceiros.\n\n" +
 
         "4. ARMAZENAMENTO E PRIVACIDADE\n" +
-        "O aplicativo pode acessar arquivos e mídias que você selecionar ou autorizar, para disponibilizá-los na biblioteca e nos recursos escolhidos. A disponibilidade, local de armazenamento e persistência dos dados podem variar conforme o recurso, a versão do Android e as configurações do aparelho. Antes de desinstalar o aplicativo, faça cópias de segurança dos arquivos ou dados importantes. Não considere o aplicativo como único meio de backup.\n\n" +
+        "O aplicativo acessa os arquivos que você selecionar ou autorizar. A biblioteca local fica no aparelho; os arquivos publicados no DONO ficam no serviço remoto configurado pelo projeto. Faça cópias de segurança dos conteúdos importantes.\n\n" +
 
-        "5. RECURSOS DE INTELIGÊNCIA ARTIFICIAL E SERVIÇOS EXTERNOS\n" +
-        "Alguns recursos de IA ou processamento online podem depender de serviços de terceiros. Quando um recurso exigir envio de áudio, letra ou outro arquivo para um provedor externo, o envio deverá ser apresentado de forma clara e depender de uma ação específica de confirmação sua. Ao confirmar, o conteúdo selecionado poderá ser processado pelo provedor conforme os termos e a política de privacidade dele. Verifique essas condições antes de enviar. Não insira dados pessoais, confidenciais ou de terceiros sem autorização. Recursos identificados como pendentes ou indisponíveis não devem ser considerados ativos.\n\n" +
+        "5. INTERNET E SERVIÇOS EXTERNOS\n" +
+        "A conta e a biblioteca compartilhada exigem conexão com a internet. A disponibilidade depende do serviço de hospedagem e do armazenamento persistente configurado. Não compartilhe suas senhas ou sessões de acesso.\n\n" +
 
-        "6. INTERNET, CUSTOS E TERCEIROS\n" +
-        "Recursos online podem exigir conexão, conta, chave de acesso ou pagamento a terceiros. Eventuais cobranças, limites, disponibilidade e regras são definidos pelo respectivo provedor, não pelo SOUNDIFY. Não compartilhe senhas ou chaves secretas no aplicativo de forma insegura.\n\n" +
+        "6. USO ADEQUADO\n" +
+        "Não utilize o aplicativo para violar direitos autorais, privacidade, segurança, leis ou direitos de outras pessoas. Respeite as regras do Android e a legislação aplicável.\n\n" +
 
-        "7. USO ADEQUADO\n" +
-        "Não utilize o aplicativo para violar direitos autorais, privacidade, segurança, leis ou direitos de outras pessoas. Você deve respeitar as regras do Android, dos serviços conectados e da legislação aplicável.\n\n" +
+        "7. DISPONIBILIDADE E LIMITAÇÕES\n" +
+        "Podem ocorrer falhas, incompatibilidades ou interrupções. Mantenha backups e atualize o aplicativo por fontes confiáveis. Nenhuma versão deve ser considerada garantia de funcionamento ininterrupto em todos os dispositivos.\n\n" +
 
-        "8. DISPONIBILIDADE E LIMITAÇÕES\n" +
-        "O aplicativo é fornecido conforme disponibilizado em cada versão. Podem ocorrer falhas, incompatibilidades, interrupções ou perda de dados. Mantenha backups e atualize o aplicativo por fontes confiáveis. Na máxima extensão permitida pela lei, não há garantia de funcionamento ininterrupto ou compatibilidade com todos os arquivos e dispositivos. Nada nestes termos elimina direitos obrigatórios garantidos pela legislação ao consumidor.\n\n" +
-
-        "9. ALTERAÇÕES DOS TERMOS\n" +
-        "Estes termos podem ser atualizados quando recursos ou requisitos mudarem. Se uma nova versão exigir nova aceitação, o aplicativo exibirá novamente esta tela antes de liberar o acesso. A versão aceita fica registrada localmente no aparelho.\n\n" +
-
-        "10. CONTATO E INFORMAÇÕES\n" +
-        "Consulte a página oficial do projeto ou o canal de suporte disponibilizado pelo responsável pelo SOUNDIFY para dúvidas, solicitações ou informações adicionais. Não envie senhas, tokens ou dados sensíveis em solicitações de suporte.";
+        "8. ALTERAÇÕES E CONTATO\n" +
+        "Estes termos podem ser atualizados quando o aplicativo mudar. Consulte a página oficial do projeto ou o canal de suporte disponibilizado pelo responsável pelo SOUNDIFY para dúvidas. Não envie senhas ou dados sensíveis em solicitações de suporte.";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
