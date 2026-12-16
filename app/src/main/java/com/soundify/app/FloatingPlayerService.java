@@ -165,6 +165,20 @@ public class FloatingPlayerService extends Service {
     private int currentMusicIndex = -1;
     private final ArrayList<JSONObject> playbackHistory = new ArrayList<>();
     private long sleepTimerDeadline = 0L;
+    private long chronometerElapsedMs = 0L;
+    private long chronometerStartedAt = 0L;
+    private boolean chronometerRunning = false;
+    private TextView chronometerDisplay;
+    private TextView chronometerStatus;
+    private Button chronometerToggleButton;
+    private final Runnable chronometerTicker = new Runnable() {
+        @Override public void run() {
+            if (!chronometerRunning) return;
+            long elapsed = currentChronometerElapsed();
+            if (chronometerDisplay != null) chronometerDisplay.setText(formatChronometerTime(elapsed));
+            handler.postDelayed(this, 100L);
+        }
+    };
     private long pendingResumePosition = 0L;
     private boolean resumeAfterPrepare = true;
     private boolean visualizerPermissionGranted = false;
@@ -459,26 +473,28 @@ public class FloatingPlayerService extends Service {
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(13);
-        b.setTextColor(Color.WHITE);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(55, 145, 205)),
-            background(Color.rgb(22, 48, 78), Color.rgb(53, 115, 157), 12), null));
+        b.setTextColor(Color.rgb(242, 214, 138));
+        b.setMinHeight(dp(44));
+        b.setPadding(dp(12), dp(5), dp(12), dp(5));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(119, 91, 43)),
+            background(Color.rgb(27, 25, 20), Color.rgb(116, 91, 43), 13), null));
         return b;
     }
 
     private void showBubble() {
         if (bubble != null || !android.provider.Settings.canDrawOverlays(this)) return;
         bubble = new TextView(this);
-        bubble.setText("M");
-        bubble.setTextColor(Color.rgb(103, 232, 249));
+        bubble.setText("♫");
+        bubble.setTextColor(Color.rgb(242, 214, 138));
         bubble.setTextSize(21);
         bubble.setGravity(Gravity.CENTER);
         bubble.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         GradientDrawable bg = new GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            new int[]{Color.rgb(22, 49, 83), Color.rgb(25, 17, 55)}
+            new int[]{Color.rgb(47, 38, 23), Color.rgb(13, 13, 12)}
         );
         bg.setShape(GradientDrawable.OVAL);
-        bg.setStroke(dp(2), Color.rgb(72, 205, 255));
+        bg.setStroke(dp(2), Color.rgb(214, 177, 92));
         bubble.setBackground(bg);
         bubble.setElevation(dp(8));
 
@@ -557,12 +573,12 @@ public class FloatingPlayerService extends Service {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(14));
-        card.setBackground(background(Color.rgb(7, 13, 25), Color.rgb(56, 189, 248), 20));
+        card.setBackground(background(Color.rgb(8, 9, 11), Color.rgb(214, 177, 92), 20));
         card.setElevation(dp(16));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView brand = text("SOUNDIFY", 17, Color.rgb(103, 232, 249), true);
+        TextView brand = text("SOUNDIFY", 17, Color.rgb(214, 177, 92), true);
         header.addView(brand, new LinearLayout.LayoutParams(0, dp(42), 1));
 
         Button minimize = button("—");
@@ -582,10 +598,10 @@ public class FloatingPlayerService extends Service {
         // Central de módulos: cada recurso abre sua própria tela dentro do Reprodutor.
         playerHome = new LinearLayout(this);
         playerHome.setOrientation(LinearLayout.VERTICAL);
-        TextView playerHeading = text("SOUNDIFY PLAYER", 17, Color.rgb(103, 232, 249), true);
+        TextView playerHeading = text("CENTRAL DE ÁUDIO", 17, Color.rgb(214, 177, 92), true);
         playerHome.addView(playerHeading, new LinearLayout.LayoutParams(-1, dp(34)));
-        TextView playerHint = text("Sua central de música. Escolha um módulo para abrir.", 11,
-            Color.rgb(160, 180, 205), false);
+        TextView playerHint = text("Reprodução, coleções e ferramentas em um só lugar.", 11,
+            Color.rgb(166, 157, 140), false);
         playerHome.addView(playerHint, new LinearLayout.LayoutParams(-1, dp(34)));
 
         // Atalho persistente de repetição na central do player flutuante.
@@ -636,7 +652,7 @@ public class FloatingPlayerService extends Service {
         playerLibraryScreen.addView(libraryBack, new LinearLayout.LayoutParams(-1, dp(42)));
         libraryBack.setOnClickListener(v -> showPlayerHome());
 
-        TextView libraryHeading = text("MINHA BIBLIOTECA", 15, Color.rgb(103, 232, 249), true);
+        TextView libraryHeading = text("MINHA BIBLIOTECA", 15, Color.rgb(214, 177, 92), true);
         LinearLayout.LayoutParams libraryHeadingParams = new LinearLayout.LayoutParams(-1, dp(32));
         libraryHeadingParams.topMargin = dp(6);
         playerLibraryScreen.addView(libraryHeading, libraryHeadingParams);
@@ -681,7 +697,7 @@ public class FloatingPlayerService extends Service {
         nowPlayingParams.topMargin = dp(8);
         nowPlayingParams.bottomMargin = dp(4);
         playerLibraryScreen.addView(nowPlayingCard, nowPlayingParams);
-        TextView nowPlayingGlyph = text("♫", 27, Color.rgb(103, 232, 249), true);
+        TextView nowPlayingGlyph = text("♫", 27, Color.rgb(214, 177, 92), true);
         nowPlayingGlyph.setGravity(Gravity.CENTER);
         nowPlayingGlyph.setBackground(background(Color.rgb(20, 48, 75), Color.rgb(43, 112, 154), 12));
         nowPlayingCard.addView(nowPlayingGlyph, new LinearLayout.LayoutParams(dp(52), dp(52)));
@@ -723,7 +739,7 @@ public class FloatingPlayerService extends Service {
         controlNext.setMargins(dp(3), dp(8), dp(3), dp(4));
         musicControls.addView(nextMusicButton, controlNext);
         playerLibraryScreen.addView(musicControls);
-        playbackTimeText = text("0:00 / 0:00", 10, Color.rgb(160, 180, 205), false);
+        playbackTimeText = text("0:00 / 0:00", 10, Color.rgb(166, 157, 140), false);
         playerLibraryScreen.addView(playbackTimeText, new LinearLayout.LayoutParams(-1, dp(22)));
         musicSeekBar = new SeekBar(this);
         musicSeekBar.setMax(1);
@@ -743,7 +759,7 @@ public class FloatingPlayerService extends Service {
                 }
             }
         });
-        TextView volumeLabel = text("VOLUME DO REPRODUTOR", 10, Color.rgb(160, 180, 205), true);
+        TextView volumeLabel = text("VOLUME DO REPRODUTOR", 10, Color.rgb(166, 157, 140), true);
         playerLibraryScreen.addView(volumeLabel, new LinearLayout.LayoutParams(-1, dp(20)));
         musicVolumeBar = new SeekBar(this);
         musicVolumeBar.setMax(100);
@@ -902,7 +918,7 @@ public class FloatingPlayerService extends Service {
             LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, -1, 1);
             tileParams.setMargins(dp(3), 0, dp(3), 0);
             row.addView(tile, tileParams);
-            TextView icon = text(icons[i], 23, Color.rgb(103, 232, 249), true);
+            TextView icon = text(icons[i], 23, Color.rgb(214, 177, 92), true);
             icon.setGravity(Gravity.CENTER);
             tile.addView(icon, new LinearLayout.LayoutParams(-1, dp(38)));
             TextView title = text(label, 10, Color.WHITE, true);
@@ -916,11 +932,11 @@ public class FloatingPlayerService extends Service {
         Button back = button("‹  Voltar à central");
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
         back.setOnClickListener(v -> showPlayerHome());
-        TextView heading = text("GLOBAL · BIBLIOTECA COMPARTILHADA", 14, Color.rgb(103, 232, 249), true);
+        TextView heading = text("GLOBAL · BIBLIOTECA COMPARTILHADA", 14, Color.rgb(214, 177, 92), true);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, dp(36));
         hp.topMargin = dp(8);
         playerModuleScreen.addView(heading, hp);
-        TextView status = text("Carregando catálogo...", 11, Color.rgb(160, 180, 205), false);
+        TextView status = text("Carregando catálogo...", 11, Color.rgb(166, 157, 140), false);
         playerModuleScreen.addView(status, new LinearLayout.LayoutParams(-1, dp(30)));
         Button refresh = button("ATUALIZAR GLOBAL  ↻");
         playerModuleScreen.addView(refresh, new LinearLayout.LayoutParams(-1, dp(40)));
@@ -986,7 +1002,7 @@ public class FloatingPlayerService extends Service {
         status.setText(items.length() + (items.length() == 1 ? " música publicada" : " músicas publicadas"));
         if (items.length() == 0) {
             TextView empty = text("Ainda não há músicas no GLOBAL. As faixas publicadas pelo DONO aparecerão aqui.",
-                    12, Color.rgb(160, 180, 205), false);
+                    12, Color.rgb(166, 157, 140), false);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(12), dp(24), dp(12), dp(24));
             tracks.addView(empty);
@@ -1007,7 +1023,7 @@ public class FloatingPlayerService extends Service {
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, dp(62));
             cp.bottomMargin = dp(7);
             tracks.addView(card, cp);
-            TextView cover = text("♫", 22, Color.rgb(103, 232, 249), true);
+            TextView cover = text("♫", 22, Color.rgb(214, 177, 92), true);
             cover.setGravity(Gravity.CENTER);
             card.addView(cover, new LinearLayout.LayoutParams(dp(42), -1));
             LinearLayout info = new LinearLayout(this);
@@ -1015,7 +1031,7 @@ public class FloatingPlayerService extends Service {
             info.setPadding(dp(9), 0, dp(5), 0);
             info.addView(text(name, 12, Color.WHITE, true));
             String size = bytes > 0 ? String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0) : "Tamanho indisponível";
-            info.addView(text(type + "  •  " + size, 10, Color.rgb(160, 180, 205), false));
+            info.addView(text(type + "  •  " + size, 10, Color.rgb(166, 157, 140), false));
             card.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
             Button play = button("▶");
             card.addView(play, new LinearLayout.LayoutParams(dp(48), dp(42)));
@@ -1183,12 +1199,12 @@ public class FloatingPlayerService extends Service {
         Button back = button("‹  Voltar à central");
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
         back.setOnClickListener(v -> showPlayerHome());
-        TextView heading = text(label.toUpperCase(), 16, Color.rgb(103, 232, 249), true);
+        TextView heading = text(label.toUpperCase(), 16, Color.rgb(214, 177, 92), true);
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, dp(42));
         headingParams.topMargin = dp(12);
         playerModuleScreen.addView(heading, headingParams);
         TextView status = text("Módulo não reconhecido. Volte à central e selecione uma função disponível.",
-            12, Color.rgb(190, 205, 225), false);
+            12, Color.rgb(166, 157, 140), false);
         status.setPadding(dp(10), dp(12), dp(10), dp(12));
         status.setBackground(background(Color.rgb(14, 27, 45), Color.rgb(37, 57, 82), 12));
         playerModuleScreen.addView(status, new LinearLayout.LayoutParams(-1, -2));
@@ -2119,7 +2135,7 @@ public class FloatingPlayerService extends Service {
                 cover.setBackgroundColor(Color.rgb(24, 43, 66));
             }
             item.addView(cover, coverParams);
-            TextView itemText = text(label, 12, index == currentMusicIndex ? Color.rgb(103, 232, 249) : Color.WHITE, index == currentMusicIndex);
+            TextView itemText = text(label, 12, index == currentMusicIndex ? Color.rgb(214, 177, 92) : Color.WHITE, index == currentMusicIndex);
             itemText.setGravity(Gravity.CENTER_VERTICAL);
             itemText.setMaxLines(2);
             item.addView(itemText, new LinearLayout.LayoutParams(0, -1, 1));
@@ -2640,11 +2656,11 @@ public class FloatingPlayerService extends Service {
         Button back = button("‹  Voltar à central");
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
         back.setOnClickListener(v -> showPlayerHome());
-        TextView heading = text("EQUALIZADOR DE ÁUDIO", 15, Color.rgb(103, 232, 249), true);
+        TextView heading = text("EQUALIZADOR DE ÁUDIO", 15, Color.rgb(214, 177, 92), true);
         playerModuleScreen.addView(heading, new LinearLayout.LayoutParams(-1, dp(42)));
         if (musicEqualizer == null) {
             TextView unavailable = text("Inicie uma música para ativar o equalizador real do Android. A quantidade de bandas depende do aparelho.", 12,
-                Color.rgb(190, 205, 225), false);
+                Color.rgb(166, 157, 140), false);
             unavailable.setPadding(dp(8), dp(10), dp(8), dp(10));
             playerModuleScreen.addView(unavailable);
             return;
@@ -2659,12 +2675,12 @@ public class FloatingPlayerService extends Service {
             }
         } catch (Exception unavailable) {
             TextView error = text("O equalizador deste aparelho não está disponível nesta sessão. Tente iniciar outra música.",
-                12, Color.rgb(190, 205, 225), false);
+                12, Color.rgb(166, 157, 140), false);
             playerModuleScreen.addView(error);
             return;
         }
         TextView info = text("Processamento aplicado à sessão de áudio atual • " + bandCount + " bandas disponíveis no dispositivo",
-            10, Color.rgb(160, 180, 205), false);
+            10, Color.rgb(166, 157, 140), false);
         playerModuleScreen.addView(info);
         Button presets = button("Escolher perfil de equalização");
         LinearLayout.LayoutParams presetParams = new LinearLayout.LayoutParams(-1, dp(42));
@@ -2689,7 +2705,7 @@ public class FloatingPlayerService extends Service {
             slider.setProgress(musicEqualizer.getBandLevel(band) - range[0]);
             row.addView(slider, new LinearLayout.LayoutParams(0, dp(42), 1));
             TextView value = text(String.format(java.util.Locale.US, "%.1f dB",
-                musicEqualizer.getBandLevel(band) / 100.0), 10, Color.rgb(103, 232, 249), true);
+                musicEqualizer.getBandLevel(band) / 100.0), 10, Color.rgb(214, 177, 92), true);
             row.addView(value, new LinearLayout.LayoutParams(dp(52), dp(42)));
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -2710,7 +2726,7 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
         back.setOnClickListener(v -> showPlayerHome());
 
-        TextView heading = text("AI LANGUAGE · LETRAS SINCRONIZADAS", 15, Color.rgb(103, 232, 249), true);
+        TextView heading = text("AI LANGUAGE · LETRAS SINCRONIZADAS", 15, Color.rgb(214, 177, 92), true);
         playerModuleScreen.addView(heading, new LinearLayout.LayoutParams(-1, dp(40)));
         currentLyricsUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : null;
@@ -2797,7 +2813,7 @@ public class FloatingPlayerService extends Service {
             setMusicStatus("Letra salva. Selecione Português ou English para traduzir.");
         });
 
-        TextView singingHeading = text("AI SINGING", 13, Color.rgb(103, 232, 249), true);
+        TextView singingHeading = text("AI SINGING", 13, Color.rgb(214, 177, 92), true);
         LinearLayout.LayoutParams singingHeadingParams = new LinearLayout.LayoutParams(-1, dp(34));
         singingHeadingParams.topMargin = dp(12);
         playerModuleScreen.addView(singingHeading, singingHeadingParams);
@@ -3678,7 +3694,7 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("MINHAS PLAYLISTS", 15,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
+            Color.rgb(214, 177, 92), true), new LinearLayout.LayoutParams(-1, dp(38)));
         Button create = button("＋ Criar playlist");
         playerModuleScreen.addView(create, new LinearLayout.LayoutParams(-1, dp(42)));
         create.setOnClickListener(v -> createMusicPlaylist());
@@ -3689,7 +3705,7 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         if (musicPlaylists.isEmpty()) {
             list.addView(text("Nenhuma playlist criada. Crie uma para organizar suas músicas.",
-                12, Color.rgb(190, 205, 225), false));
+                12, Color.rgb(166, 157, 140), false));
             return;
         }
         for (String name : new ArrayList<>(musicPlaylists.keySet())) {
@@ -3708,7 +3724,7 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("MÚSICAS FAVORITAS", 15,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
+            Color.rgb(214, 177, 92), true), new LinearLayout.LayoutParams(-1, dp(38)));
         Button playAll = button("▶  Reproduzir favoritos");
         playerModuleScreen.addView(playAll, new LinearLayout.LayoutParams(-1, dp(42)));
         playAll.setOnClickListener(v -> playFavorites());
@@ -3752,14 +3768,14 @@ public class FloatingPlayerService extends Service {
         }
         if (count == 0) {
             list.addView(text("Você ainda não adicionou músicas aos favoritos.",
-                12, Color.rgb(190, 205, 225), false));
+                12, Color.rgb(166, 157, 140), false));
         }
     }
 
     private void buildHistoryModule() {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
-        playerModuleScreen.addView(text("REPRODUÇÕES RECENTES", 15, Color.rgb(103, 232, 249), true),
+        playerModuleScreen.addView(text("REPRODUÇÕES RECENTES", 15, Color.rgb(214, 177, 92), true),
             new LinearLayout.LayoutParams(-1, dp(38)));
         Button clear = button("Limpar histórico");
         playerModuleScreen.addView(clear, new LinearLayout.LayoutParams(-1, dp(40)));
@@ -3777,7 +3793,7 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         if (playbackHistory.isEmpty()) {
             list.addView(text("As músicas reproduzidas aparecerão aqui.", 12,
-                Color.rgb(190, 205, 225), false));
+                Color.rgb(166, 157, 140), false));
             return;
         }
         ArrayList<String> historyQueue = new ArrayList<>();
@@ -3899,7 +3915,7 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("PROTEÇÃO E ARMAZENAMENTO LOCAL", 14,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(42)));
+            Color.rgb(214, 177, 92), true), new LinearLayout.LayoutParams(-1, dp(42)));
 
         LocalMusicVault.StorageStats stats = LocalMusicVault.getStats(this);
         TextView usage = text("Biblioteca + lixeira: " + formatStorageBytes(stats.usedBytes)
@@ -3928,7 +3944,7 @@ public class FloatingPlayerService extends Service {
         auditParams.topMargin = dp(12);
         playerModuleScreen.addView(audit, auditParams);
         TextView auditStatus = text("A verificação não modifica nem exclui músicas.", 11,
-            Color.rgb(160, 180, 205), false);
+            Color.rgb(166, 157, 140), false);
         playerModuleScreen.addView(auditStatus, new LinearLayout.LayoutParams(-1, dp(36)));
         audit.setOnClickListener(v -> {
             audit.setEnabled(false);
@@ -4025,8 +4041,8 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("CRONÔMETRO DE REPRODUÇÃO", 14,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(42)));
-        TextView status = text("Sem temporizador ativo.", 12, Color.rgb(190, 205, 225), false);
+            Color.rgb(214, 177, 92), true), new LinearLayout.LayoutParams(-1, dp(42)));
+        TextView status = text("Sem temporizador ativo.", 12, Color.rgb(166, 157, 140), false);
         playerModuleScreen.addView(status, new LinearLayout.LayoutParams(-1, dp(38)));
         int[] minutes = new int[]{15, 30, 45, 60, 90};
         for (int value : minutes) {
@@ -4098,6 +4114,59 @@ public class FloatingPlayerService extends Service {
             long remaining = (sleepTimerDeadline - System.currentTimeMillis()) / 60000L;
             status.setText("Temporizador ativo: aproximadamente " + remaining + " minuto(s).");
         }
+    }
+
+
+    private String formatChronometerTime(long millis) {
+        long totalSeconds = Math.max(0L, millis) / 1000L;
+        long hours = totalSeconds / 3600L;
+        long minutes = (totalSeconds % 3600L) / 60L;
+        long seconds = totalSeconds % 60L;
+        long centiseconds = (Math.max(0L, millis) % 1000L) / 10L;
+        return String.format(java.util.Locale.getDefault(), "%02d:%02d:%02d.%02d",
+            hours, minutes, seconds, centiseconds);
+    }
+    private long currentChronometerElapsed() {
+        return chronometerElapsedMs + (chronometerRunning
+            ? Math.max(0L, System.currentTimeMillis() - chronometerStartedAt) : 0L);
+    }
+    private void loadChronometerState() {
+        SharedPreferences p = getSharedPreferences("soundify_music", MODE_PRIVATE);
+        chronometerElapsedMs = Math.max(0L, p.getLong("chronometer_elapsed", 0L));
+        chronometerRunning = p.getBoolean("chronometer_running", false);
+        chronometerStartedAt = p.getLong("chronometer_started_at", 0L);
+        if (chronometerRunning && chronometerStartedAt > 0L) {
+            handler.removeCallbacks(chronometerTicker); handler.post(chronometerTicker);
+        } else { chronometerRunning = false; chronometerStartedAt = 0L; }
+    }
+    private void saveChronometerState() {
+        getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
+            .putLong("chronometer_elapsed", chronometerElapsedMs)
+            .putBoolean("chronometer_running", chronometerRunning)
+            .putLong("chronometer_started_at", chronometerStartedAt).apply();
+    }
+    private void toggleChronometer() {
+        if (chronometerRunning) {
+            chronometerElapsedMs = currentChronometerElapsed();
+            chronometerRunning = false; chronometerStartedAt = 0L;
+            handler.removeCallbacks(chronometerTicker);
+            if (chronometerStatus != null) chronometerStatus.setText("Cronômetro pausado");
+            if (chronometerToggleButton != null) chronometerToggleButton.setText("CONTINUAR");
+        } else {
+            chronometerRunning = true; chronometerStartedAt = System.currentTimeMillis();
+            handler.removeCallbacks(chronometerTicker); handler.post(chronometerTicker);
+            if (chronometerStatus != null) chronometerStatus.setText("Cronômetro em andamento");
+            if (chronometerToggleButton != null) chronometerToggleButton.setText("PAUSAR");
+        }
+        saveChronometerState();
+        if (chronometerDisplay != null) chronometerDisplay.setText(formatChronometerTime(currentChronometerElapsed()));
+    }
+    private void resetChronometer() {
+        chronometerRunning = false; chronometerElapsedMs = 0L; chronometerStartedAt = 0L;
+        handler.removeCallbacks(chronometerTicker); saveChronometerState();
+        if (chronometerDisplay != null) chronometerDisplay.setText(formatChronometerTime(0L));
+        if (chronometerStatus != null) chronometerStatus.setText("Pronto para começar");
+        if (chronometerToggleButton != null) chronometerToggleButton.setText("INICIAR");
     }
 
     private void scheduleSleepTimer(long durationMillis) {
@@ -4226,9 +4295,9 @@ public class FloatingPlayerService extends Service {
     private void buildPlayerSettingsModule() {
         addModuleBackButton();
         playerModuleScreen.addView(text("CONFIGURAÇÕES DO REPRODUTOR", 14,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(42)));
+            Color.rgb(214, 177, 92), true), new LinearLayout.LayoutParams(-1, dp(42)));
         android.content.SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
-        TextView themeHeading = text("APARÊNCIA ADAPTATIVA", 10, Color.rgb(160, 180, 205), true);
+        TextView themeHeading = text("APARÊNCIA ADAPTATIVA", 10, Color.rgb(166, 157, 140), true);
         playerModuleScreen.addView(themeHeading, new LinearLayout.LayoutParams(-1, dp(24)));
         addPlayerThemeControls(prefsForTheme());
 
@@ -4242,7 +4311,7 @@ public class FloatingPlayerService extends Service {
         resume.setOnCheckedChangeListener((button, checked) ->
             prefs.edit().putBoolean("resume_last_track", checked).apply());
         TextView storageInfo = text("Armazenamento da biblioteca: " + formatStorageSize(calculateMusicStorageBytes()),
-            11, Color.rgb(190, 205, 225), false);
+            11, Color.rgb(166, 157, 140), false);
         storageInfo.setPadding(dp(8), dp(8), dp(8), dp(8));
         playerModuleScreen.addView(storageInfo, new LinearLayout.LayoutParams(-1, dp(38)));
         Button verifyLibrary = button("Verificar e corrigir biblioteca");
@@ -4261,7 +4330,7 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.addView(keepPosition, new LinearLayout.LayoutParams(-1, dp(52)));
         keepPosition.setOnCheckedChangeListener((button, checked) ->
             prefs.edit().putBoolean("save_playback_position", checked).apply());
-        TextView speedHeading = text("VELOCIDADE DE REPRODUÇÃO", 10, Color.rgb(160, 180, 205), true);
+        TextView speedHeading = text("VELOCIDADE DE REPRODUÇÃO", 10, Color.rgb(166, 157, 140), true);
         playerModuleScreen.addView(speedHeading, new LinearLayout.LayoutParams(-1, dp(22)));
         SeekBar speedBar = new SeekBar(this);
         speedBar.setMax(150);
@@ -4269,7 +4338,7 @@ public class FloatingPlayerService extends Service {
         speedBar.setProgress(Math.max(0, Math.min(150, Math.round((currentSpeed - 0.5f) * 100f))));
         playerModuleScreen.addView(speedBar, new LinearLayout.LayoutParams(-1, dp(34)));
         TextView speedValue = text(String.format(java.util.Locale.US, "%.2fx", currentSpeed), 11,
-            Color.rgb(103, 232, 249), true);
+            Color.rgb(214, 177, 92), true);
         playerModuleScreen.addView(speedValue, new LinearLayout.LayoutParams(-1, dp(24)));
         speedBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -4281,12 +4350,12 @@ public class FloatingPlayerService extends Service {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        TextView fadeHeading = text("TRANSIÇÕES DE ÁUDIO", 10, Color.rgb(160, 180, 205), true);
+        TextView fadeHeading = text("TRANSIÇÕES DE ÁUDIO", 10, Color.rgb(166, 157, 140), true);
         playerModuleScreen.addView(fadeHeading, new LinearLayout.LayoutParams(-1, dp(24)));
         addFadeDurationControl(prefs, "fade_in_ms", "Fade-in ao iniciar ou retomar", 500);
         addFadeDurationControl(prefs, "fade_out_ms", "Fade-out ao pausar", 500);
         addCrossfadeDurationControl(prefs);
-        TextView gestureHeading = text("GESTOS DO REPRODUTOR", 10, Color.rgb(160, 180, 205), true);
+        TextView gestureHeading = text("GESTOS DO REPRODUTOR", 10, Color.rgb(166, 157, 140), true);
         playerModuleScreen.addView(gestureHeading, new LinearLayout.LayoutParams(-1, dp(24)));
         addGesturePreference(prefs, "gesture_swipe_tracks", "Deslizar para os lados troca a faixa", true);
         addGesturePreference(prefs, "gesture_double_tap_playback", "Dois toques alternam reproduzir/pausar", true);
@@ -4325,7 +4394,7 @@ public class FloatingPlayerService extends Service {
         int selectedMode = "dark".equals(currentMode) ? 1 : ("light".equals(currentMode) ? 2 : 0);
         mode.setProgress(selectedMode);
         playerModuleScreen.addView(mode, new LinearLayout.LayoutParams(-1, dp(30)));
-        TextView modeLabel = text(labels[selectedMode], 10, Color.rgb(103, 232, 249), true);
+        TextView modeLabel = text(labels[selectedMode], 10, Color.rgb(214, 177, 92), true);
         playerModuleScreen.addView(modeLabel, new LinearLayout.LayoutParams(-1, dp(20)));
         mode.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -4347,7 +4416,7 @@ public class FloatingPlayerService extends Service {
         accent.setProgress(accentIndex);
         playerModuleScreen.addView(accent, new LinearLayout.LayoutParams(-1, dp(30)));
         TextView accentLabel = text("Cor de destaque: " + accentNames[accentIndex], 10,
-            Color.rgb(103, 232, 249), true);
+            Color.rgb(214, 177, 92), true);
         playerModuleScreen.addView(accentLabel, new LinearLayout.LayoutParams(-1, dp(20)));
         accent.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -4370,7 +4439,7 @@ public class FloatingPlayerService extends Service {
         control.setProgress(Math.max(0, Math.min(20, prefs.getInt(key, defaultMs) / 100)));
         playerModuleScreen.addView(control, new LinearLayout.LayoutParams(-1, dp(32)));
         TextView value = text(control.getProgress() * 100 + " ms", 10,
-            Color.rgb(103, 232, 249), true);
+            Color.rgb(214, 177, 92), true);
         playerModuleScreen.addView(value, new LinearLayout.LayoutParams(-1, dp(20)));
         control.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -4396,7 +4465,7 @@ public class FloatingPlayerService extends Service {
         control.setProgress(selected);
         playerModuleScreen.addView(control, new LinearLayout.LayoutParams(-1, dp(32)));
         TextView value = text(values[selected] == 0 ? "Desativado" : (values[selected] / 1000) + " s",
-            10, Color.rgb(103, 232, 249), true);
+            10, Color.rgb(214, 177, 92), true);
         playerModuleScreen.addView(value, new LinearLayout.LayoutParams(-1, dp(20)));
         control.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -4433,9 +4502,9 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("ANOTAÇÕES", 15,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
+            Color.rgb(214, 177, 92), true), new LinearLayout.LayoutParams(-1, dp(38)));
         playerModuleScreen.addView(text("Suas notas são salvas automaticamente neste aparelho.",
-            11, Color.rgb(190, 205, 225), false),
+            11, Color.rgb(166, 157, 140), false),
             new LinearLayout.LayoutParams(-1, dp(34)));
 
         SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
@@ -4469,17 +4538,17 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("VISUALIZADOR DE ÁUDIO", 15,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(42)));
+            Color.rgb(214, 177, 92), true), new LinearLayout.LayoutParams(-1, dp(42)));
         if (musicPlayer == null) {
             playerModuleScreen.addView(text("Inicie uma música para visualizar o sinal de áudio.", 12,
-                Color.rgb(190, 205, 225), false));
+                Color.rgb(166, 157, 140), false));
             return;
         }
         if (!visualizerPermissionGranted && Build.VERSION.SDK_INT >= 23
                 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                     != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             playerModuleScreen.addView(text("O Android exige a permissão de áudio para capturar a forma de onda da sessão do reprodutor. Ela será solicitada somente quando você abrir este módulo.", 11,
-                Color.rgb(190, 205, 225), false));
+                Color.rgb(166, 157, 140), false));
             Button grant = button("Autorizar visualizador");
             playerModuleScreen.addView(grant, new LinearLayout.LayoutParams(-1, dp(44)));
             grant.setOnClickListener(v -> launchMusicFeature("visualizer", null));
@@ -4491,7 +4560,7 @@ public class FloatingPlayerService extends Service {
         viewParams.topMargin = dp(14);
         playerModuleScreen.addView(visualizerBarsView, viewParams);
         TextView description = text("Visualização da forma de onda da sessão de áudio atual.", 11,
-            Color.rgb(160, 180, 205), false);
+            Color.rgb(166, 157, 140), false);
         playerModuleScreen.addView(description);
         attachMusicVisualizer();
     }
@@ -4541,7 +4610,7 @@ public class FloatingPlayerService extends Service {
             if (waveform.length == 0) return;
             int bars = Math.min(48, waveform.length / 2);
             float cell = getWidth() / (float) Math.max(1, bars);
-            paint.setColor(Color.rgb(56, 189, 248));
+            paint.setColor(Color.rgb(214, 177, 92));
             paint.setStrokeWidth(Math.max(dp(2), cell * 0.58f));
             for (int i = 0; i < bars; i++) {
                 int sample = waveform[i * waveform.length / bars] & 0xff;
