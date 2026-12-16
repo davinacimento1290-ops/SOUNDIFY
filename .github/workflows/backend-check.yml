@@ -2,7 +2,7 @@ name: SOUNDIFY backend checks
 
 on:
   push:
-    branches: [feature/ai-language]
+    branches: [feature/ai-language, feature/dono-library]
     paths:
       - "backend/**"
       - ".github/workflows/backend-check.yml"
