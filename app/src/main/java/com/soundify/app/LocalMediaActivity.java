@@ -102,11 +102,11 @@ public final class LocalMediaActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(18), dp(16), dp(12));
-        root.setBackgroundColor(Color.rgb(7, 13, 25));
+        root.setBackgroundColor(Color.rgb(9, 9, 9));
 
-        TextView title = text("BIBLIOTECA LOCAL", 22, 0xFF38BDF8, true);
+        TextView title = text("BIBLIOTECA LOCAL", 22, 0xFFFACC15, true);
         root.addView(title, matchWrap());
-        TextView description = text("Reproduza arquivos MP3 e MP4 diretamente do armazenamento escolhido. Nenhum arquivo é enviado ao servidor.", 13, 0xFFB8C7DA, false);
+        TextView description = text("Reproduza arquivos MP3 e MP4 diretamente do armazenamento escolhido. Nenhum arquivo é enviado ao servidor.", 13, 0xFFD4D4D4, false);
         root.addView(description, matchWrapWithMargins(0, dp(6), 0, dp(12)));
 
         Button choose = new Button(this);
@@ -114,7 +114,7 @@ public final class LocalMediaActivity extends Activity {
         choose.setOnClickListener(v -> chooseFolder());
         root.addView(choose, matchWrapWithMargins(0, 0, 0, dp(10)));
 
-        status = text("Selecione a pasta que contém suas músicas e vídeos.", 13, 0xFFCBD5E1, false);
+        status = text("Selecione a pasta que contém suas músicas e vídeos.", 13, 0xFFE5E5E5, false);
         root.addView(status, matchWrapWithMargins(0, 0, 0, dp(8)));
 
         videoSurface = new SurfaceView(this);
@@ -161,7 +161,7 @@ public final class LocalMediaActivity extends Activity {
             }
         });
         root.addView(seekBar, matchWrap());
-        timeLabel = text("00:00 / 00:00", 12, 0xFF94A3B8, false);
+        timeLabel = text("00:00 / 00:00", 12, 0xFFA3A3A3, false);
         root.addView(timeLabel, matchWrap());
 
         TextView listTitle = text("ARQUIVOS ENCONTRADOS", 14, 0xFF38BDF8, true);
