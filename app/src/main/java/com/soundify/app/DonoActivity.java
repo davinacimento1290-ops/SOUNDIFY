@@ -39,7 +39,7 @@ public final class DonoActivity extends Activity {
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private LinearLayout root, list, adminPanel;
     private TextView status, adminStatus;
-    private EditText emailInput, passwordInput;
+    private EditText passwordInput;
     private boolean ownerAuthenticated = false;
 
     @Override protected void onCreate(Bundle state) {
@@ -92,10 +92,8 @@ public final class DonoActivity extends Activity {
         adminStatus = text("Verificando sessão administrativa...", 11, 0xFFAAA39A, false);
         LinearLayout.LayoutParams as = wrap(); as.topMargin = dp(7); adminPanel.addView(adminStatus, as);
 
-        emailInput = input("E-mail do administrador", false);
-        LinearLayout.LayoutParams ei = wrap(); ei.topMargin = dp(13); adminPanel.addView(emailInput, ei);
-        passwordInput = input("Senha administrativa", true);
-        LinearLayout.LayoutParams pi = wrap(); pi.topMargin = dp(9); adminPanel.addView(passwordInput, pi);
+        passwordInput = input("Senha DONO", true);
+        LinearLayout.LayoutParams pi = wrap(); pi.topMargin = dp(13); adminPanel.addView(passwordInput, pi);
 
         Button login = button("ENTRAR COMO DONO");
         LinearLayout.LayoutParams li = wrap(); li.topMargin = dp(12); adminPanel.addView(login, li);
@@ -160,31 +158,25 @@ public final class DonoActivity extends Activity {
     }
 
     private void updateAdminMode() {
-        if (emailInput == null) return;
+        if (passwordInput == null) return;
         int visibility = ownerAuthenticated ? View.GONE : View.VISIBLE;
-        emailInput.setVisibility(visibility);
         passwordInput.setVisibility(visibility);
-        adminPanel.getChildAt(4).setVisibility(visibility);
+        adminPanel.getChildAt(3).setVisibility(visibility);
+        adminPanel.getChildAt(4).setVisibility(ownerAuthenticated ? View.VISIBLE : View.GONE);
         adminPanel.getChildAt(5).setVisibility(ownerAuthenticated ? View.VISIBLE : View.GONE);
-        adminPanel.getChildAt(6).setVisibility(ownerAuthenticated ? View.VISIBLE : View.GONE);
-        if (ownerAuthenticated) {
-            emailInput.setText("");
-            passwordInput.setText("");
-        }
+        if (ownerAuthenticated) passwordInput.setText("");
     }
 
     private void loginOwner() {
-        String email = emailInput.getText().toString().trim();
         String password = passwordInput.getText().toString();
-        if (email.isEmpty() || password.isEmpty()) {
-            Toast.makeText(this, "Informe o e-mail e a senha do administrador.", Toast.LENGTH_LONG).show();
+        if (password.isEmpty()) {
+            Toast.makeText(this, "Informe a senha DONO.", Toast.LENGTH_LONG).show();
             return;
         }
         adminStatus.setText("Autenticando administrador...");
         network.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
-                body.put("email", email);
                 body.put("password", password);
                 JSONObject result = request("POST", "/dono/auth/login", null, body);
                 String token = result.optString("access_token", "");
