@@ -32,6 +32,18 @@ def startup():
         CREATE TABLE IF NOT EXISTS jobs(task_id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,status TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS jobs_user_idx ON jobs(user_id,created_at DESC);
         """)
+        columns = {row["name"] for row in c.execute("PRAGMA table_info(users)").fetchall()}
+        if "username" not in columns:
+            c.execute("ALTER TABLE users ADD COLUMN username TEXT")
+        # Preserve legacy accounts by deriving a username from the old email local-part.
+        rows = c.execute("SELECT id,email FROM users WHERE username IS NULL OR username=''").fetchall()
+        for row in rows:
+            base = re.sub(r"[^a-z0-9_]", "", row["email"].split("@", 1)[0].lower())[:20] or "usuario"
+            candidate = base
+            if c.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (candidate,)).fetchone():
+                candidate = (base[:13] + "_" + re.sub(r"[^a-zA-Z0-9]", "", row["id"])[:6]).lower()
+            c.execute("UPDATE users SET username=? WHERE id=?", (candidate, row["id"]))
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique ON users(username COLLATE NOCASE)")
         c.commit()
     finally: c.close()
 
@@ -89,10 +101,10 @@ def rate(key,n,window):
 def current_user(c: HTTPAuthorizationCredentials = Depends(auth)):
     if c is None or c.scheme.lower()!="bearer": raise HTTPException(401,"Autenticação obrigatória.")
     uid=decode(c.credentials); con=db()
-    try: row=con.execute("SELECT id,email FROM users WHERE id=?",(uid,)).fetchone()
+    try: row=con.execute("SELECT id,email,username FROM users WHERE id=?",(uid,)).fetchone()
     finally: con.close()
     if row is None: raise HTTPException(401,"Conta não encontrada.")
-    return {"id":row["id"],"email":row["email"]}
+    return {"id":row["id"],"email":row["email"],"username":row["username"]}
 def provider():
     key=os.getenv("SOUNDVERSE_API_KEY","").strip()
     if os.getenv("SOUNDVERSE_ENABLED","false").lower()!="true" or not key:
@@ -152,28 +164,43 @@ def health(): return {"status":"ok","service":"soundify-api"}
 
 @app.post("/auth/register",status_code=201)
 def register(data:dict):
-    if os.getenv("REGISTRATION_ENABLED","false").lower() != "true": raise HTTPException(503,"Cadastro ainda não foi liberado pelo administrador.")
-    email=str(data.get("email","")).strip().lower(); pw=str(data.get("password",""))
-    if not re.fullmatch(r"[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}",email): raise HTTPException(422,"E-mail inválido.")
-    if not 10<=len(pw)<=128: raise HTTPException(422,"A senha deve ter de 10 a 128 caracteres.")
-    rate("register:"+email,5,3600); uid=secrets.token_urlsafe(18); c=db()
+    username=str(data.get("username","")).strip().lower()
+    pw=str(data.get("password",""))
+    if not re.fullmatch(r"[a-z0-9_]{3,20}", username):
+        raise HTTPException(422,"O nome de usuário deve ter de 3 a 20 caracteres: letras, números ou _.")
+    if not 10<=len(pw)<=128:
+        raise HTTPException(422,"A senha deve ter de 10 a 128 caracteres.")
+    rate("register:"+username,5,3600)
+    uid=secrets.token_urlsafe(18)
+    email="user+"+hashlib.sha256(username.encode()).hexdigest()[:24]+"@accounts.soundify.invalid"
+    c=db()
     try:
-        c.execute("INSERT INTO users VALUES (?,?,?,?)",(uid,email,hash_password(pw),int(time.time()))); c.commit()
-    except sqlite3.IntegrityError as e: raise HTTPException(409,"Este e-mail já possui uma conta.") from e
+        c.execute("INSERT INTO users(id,email,password_hash,created_at,username) VALUES (?,?,?,?,?)",
+                  (uid,email,hash_password(pw),int(time.time()),username))
+        c.commit()
+    except sqlite3.IntegrityError as e:
+        raise HTTPException(409,"Este nome de usuário já está em uso.") from e
     finally:c.close()
-    return {"access_token":issue(uid),"token_type":"bearer","expires_in":43200}
+    return {"access_token":issue(uid),"token_type":"bearer","expires_in":43200,"username":username}
 
 @app.post("/auth/login")
 def login(data:dict):
-    email=str(data.get("email","")).strip().lower(); pw=str(data.get("password",""))
-    rate("login:"+email,10,900); c=db()
-    try: row=c.execute("SELECT id,password_hash FROM users WHERE email=?",(email,)).fetchone()
+    username=str(data.get("username","")).strip().lower()
+    pw=str(data.get("password",""))
+    rate("login:"+username,10,900)
+    c=db()
+    try:
+        row=c.execute("SELECT id,password_hash,username FROM users WHERE username=? COLLATE NOCASE",(username,)).fetchone()
+        if row is None and "@" in username:
+            row=c.execute("SELECT id,password_hash,username FROM users WHERE email=? COLLATE NOCASE",(username,)).fetchone()
     finally:c.close()
-    if row is None or not check_password(pw,row["password_hash"]): raise HTTPException(401,"E-mail ou senha incorretos.")
-    return {"access_token":issue(row["id"]),"token_type":"bearer","expires_in":43200}
+    if row is None or not check_password(pw,row["password_hash"]):
+        raise HTTPException(401,"Nome de usuário ou senha incorretos.")
+    return {"access_token":issue(row["id"]),"token_type":"bearer","expires_in":43200,"username":row["username"]}
 
 @app.get("/auth/me")
-def me(u=Depends(current_user)): return {"id":u["id"],"email":u["email"]}
+def me(u=Depends(current_user)):
+    return {"id":u["id"],"username":u["username"]}
 
 @app.post("/v1/translations",status_code=202)
 async def create_translation(audio:UploadFile=File(...),target_language:str=Form(...),syllable_matched:bool=Form(True),song_style:str=Form(...),u=Depends(current_user)):
