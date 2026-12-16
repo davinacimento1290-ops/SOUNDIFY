@@ -56,6 +56,21 @@ def _startup():
         CREATE INDEX IF NOT EXISTS dono_files_created_idx ON dono_files(created_at DESC);
         """)
         conn.commit()
+        # Optional one-time owner provisioning from a Railway secret.
+        # The email is internal only; the mobile DONO login remains password-only.
+        bootstrap_password = os.getenv("DONO_OWNER_PASSWORD", "")
+        if bootstrap_password:
+            if not 12 <= len(bootstrap_password) <= 128:
+                raise RuntimeError("DONO_OWNER_PASSWORD must contain 12 to 128 characters")
+            conn.execute("BEGIN IMMEDIATE")
+            existing_owner = conn.execute("SELECT 1 FROM dono_admins LIMIT 1").fetchone()
+            if existing_owner is None:
+                owner_id = secrets.token_urlsafe(18)
+                conn.execute(
+                    "INSERT INTO dono_admins(id,email,password_hash,created_at) VALUES(?,?,?,?)",
+                    (owner_id, "owner@soundify.invalid", _hash_password(bootstrap_password), int(time.time())),
+                )
+            conn.commit()
     finally:
         conn.close()
 
