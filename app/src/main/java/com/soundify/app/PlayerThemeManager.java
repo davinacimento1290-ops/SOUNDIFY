@@ -33,7 +33,7 @@ final class PlayerThemeManager {
         Color.rgb(214, 177, 92), Color.rgb(168, 142, 84), Color.rgb(168, 85, 247),
         Color.rgb(236, 72, 153), Color.rgb(34, 197, 94), Color.rgb(249, 115, 22)
     };
-    private static final int OLD_ACCENT = Color.rgb(103, 232, 249);
+    private static final int OLD_ACCENT = Color.rgb(214, 177, 92);
     private static final int OLD_MUTED = Color.rgb(160, 180, 205);
     private static final Map<View, Integer> ORIGINAL_TEXT_COLORS = new WeakHashMap<>();
 
