@@ -2119,19 +2119,42 @@ public class FloatingPlayerService extends Service {
         }
     }
 
+    /** Shows dialogs owned by this overlay Service using a window type accepted by Android. */
+    private void showServiceDialog(AlertDialog dialog) {
+        if (dialog == null) return;
+        try {
+            android.view.Window window = dialog.getWindow();
+            if (window == null) return;
+            window.setType(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE);
+            dialog.show();
+        } catch (WindowManager.BadTokenException | IllegalStateException error) {
+            setMusicStatus("Não foi possível abrir as opções desta música. Tente novamente.");
+        } catch (RuntimeException error) {
+            setMusicStatus("O menu não pôde ser aberto com segurança.");
+        }
+    }
+
     private void showTrackOptions(int index) {
         if (index < 0 || index >= musicUris.size()) return;
-        new AlertDialog.Builder(this)
-            .setTitle(trackTitle(musicUris.get(index)))
-            .setItems(new String[]{"Editar informações", "Selecionar capa pela galeria",
-                "Adicionar/remover dos favoritos", "Adicionar a uma playlist", "Mover para a lixeira"}, (dialog, choice) -> {
-                String uri = musicUris.get(index);
-                if (choice == 0) showEditMusicMetadata(index);
-                else if (choice == 1) requestMusicCover(uri);
-                else if (choice == 2) toggleFavorite(uri);
-                else if (choice == 3) showAddTrackToPlaylist(uri);
-                else moveTrackToTrash(index);
-            }).show();
+        try {
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(trackTitle(musicUris.get(index)))
+                .setItems(new String[]{"Editar informações", "Selecionar capa pela galeria",
+                    "Adicionar/remover dos favoritos", "Adicionar a uma playlist", "Mover para a lixeira"}, (menu, choice) -> {
+                    if (index < 0 || index >= musicUris.size()) return;
+                    String uri = musicUris.get(index);
+                    if (choice == 0) showEditMusicMetadata(index);
+                    else if (choice == 1) requestMusicCover(uri);
+                    else if (choice == 2) toggleFavorite(uri);
+                    else if (choice == 3) showAddTrackToPlaylist(uri);
+                    else if (choice == 4) moveTrackToTrash(index);
+                }).create();
+            showServiceDialog(dialog);
+        } catch (RuntimeException error) {
+            setMusicStatus("Não foi possível abrir as opções desta música.");
+        }
     }
 
     private File fileFromMusicUri(String uri) {
@@ -3859,19 +3882,24 @@ public class FloatingPlayerService extends Service {
                 playMusic(musicUris.indexOf(uri));
             });
             item.setOnLongClickListener(v -> {
-                new AlertDialog.Builder(this).setTitle(trackTitle(uri))
-                    .setItems(new String[]{"Reproduzir", "Remover dos favoritos"}, (d, choice) -> {
-                        if (choice == 0) {
-                            playbackQueue.clear();
-                            for (String favorite : favoriteMusicUris) {
-                                if (musicUris.contains(favorite)) playbackQueue.add(favorite);
+                try {
+                    AlertDialog dialog = new AlertDialog.Builder(this).setTitle(trackTitle(uri))
+                        .setItems(new String[]{"Reproduzir", "Remover dos favoritos"}, (d, choice) -> {
+                            if (choice == 0) {
+                                playbackQueue.clear();
+                                for (String favorite : favoriteMusicUris) {
+                                    if (musicUris.contains(favorite)) playbackQueue.add(favorite);
+                                }
+                                playMusic(musicUris.indexOf(uri));
+                            } else {
+                                toggleFavorite(uri);
+                                buildFavoritesModule();
                             }
-                            playMusic(musicUris.indexOf(uri));
-                        } else {
-                            toggleFavorite(uri);
-                            buildFavoritesModule();
-                        }
-                    }).show();
+                        }).create();
+                    showServiceDialog(dialog);
+                } catch (RuntimeException error) {
+                    setMusicStatus("Não foi possível abrir as opções do favorito.");
+                }
                 return true;
             });
         }
@@ -4065,32 +4093,39 @@ public class FloatingPlayerService extends Service {
             labels[i] = (i + 1) + ". " + (uri.equals(currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
                 ? musicUris.get(currentMusicIndex) : "") ? "▶  " : "") + trackTitle(uri);
         }
-        new AlertDialog.Builder(this).setTitle("Fila de reprodução • " + queue.size() + " faixa(s)")
-            .setItems(labels, (dialog, which) -> {
-                String selected = queue.get(which);
-                String[] actions = new String[]{"Reproduzir agora", "Mover para o início da fila", "Remover da fila"};
-                new AlertDialog.Builder(this).setTitle(trackTitle(selected)).setItems(actions, (d, action) -> {
-                    if (action == 0) {
-                        int index = musicUris.indexOf(selected);
-                        if (index >= 0) playMusic(index);
-                    } else if (action == 1) {
-                        playbackQueue.remove(selected);
-                        String current = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
-                            ? musicUris.get(currentMusicIndex) : null;
-                        int insertion = current != null && !current.equals(selected) && playbackQueue.contains(current)
-                            ? playbackQueue.indexOf(current) + 1 : 0;
-                        playbackQueue.add(Math.min(insertion, playbackQueue.size()), selected);
-                        persistMusicPlaylist();
-                        persistPlaybackSession();
-                        setMusicStatus("Faixa movida para o início da fila.");
-                    } else {
-                        playbackQueue.remove(selected);
-                        persistMusicPlaylist();
-                        persistPlaybackSession();
-                        setMusicStatus("Faixa removida da fila.");
-                    }
-                }).show();
-            }).setNegativeButton("Fechar", null).show();
+        try {
+            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Fila de reprodução • " + queue.size() + " faixa(s)")
+                .setItems(labels, (menu, which) -> {
+                    if (which < 0 || which >= queue.size()) return;
+                    String selected = queue.get(which);
+                    String[] actions = new String[]{"Reproduzir agora", "Mover para o início da fila", "Remover da fila"};
+                    AlertDialog actionDialog = new AlertDialog.Builder(this).setTitle(trackTitle(selected)).setItems(actions, (d, action) -> {
+                        if (action == 0) {
+                            int index = musicUris.indexOf(selected);
+                            if (index >= 0) playMusic(index);
+                        } else if (action == 1) {
+                            playbackQueue.remove(selected);
+                            String current = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+                                ? musicUris.get(currentMusicIndex) : null;
+                            int insertion = current != null && !current.equals(selected) && playbackQueue.contains(current)
+                                ? playbackQueue.indexOf(current) + 1 : 0;
+                            playbackQueue.add(Math.min(insertion, playbackQueue.size()), selected);
+                            persistMusicPlaylist();
+                            persistPlaybackSession();
+                            setMusicStatus("Faixa movida para o início da fila.");
+                        } else if (action == 2) {
+                            playbackQueue.remove(selected);
+                            persistMusicPlaylist();
+                            persistPlaybackSession();
+                            setMusicStatus("Faixa removida da fila.");
+                        }
+                    }).create();
+                    showServiceDialog(actionDialog);
+                }).setNegativeButton("Fechar", null).create();
+            showServiceDialog(dialog);
+        } catch (RuntimeException error) {
+            setMusicStatus("Não foi possível abrir a fila de reprodução.");
+        }
     }
 
     private void addModuleBackButton() {
