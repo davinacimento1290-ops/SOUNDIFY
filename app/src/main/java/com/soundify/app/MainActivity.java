@@ -68,6 +68,13 @@ public final class MainActivity extends Activity {
         libraryParams.topMargin = dp(10);
         root.addView(localLibrary, libraryParams);
 
+        Button dono = new Button(this);
+        dono.setText("♛  DONO · BIBLIOTECA GLOBAL");
+        dono.setOnClickListener(v -> startActivity(new Intent(this, DonoActivity.class)));
+        LinearLayout.LayoutParams donoParams = new LinearLayout.LayoutParams(-1, dp(56));
+        donoParams.topMargin = dp(10);
+        root.addView(dono, donoParams);
+
         Button aiLanguage = new Button(this);
         aiLanguage.setText("AI LANGUAGE  ·  LETRAS E TRADUÇÃO");
         aiLanguage.setOnClickListener(v -> startActivity(new Intent(this, AiLanguageActivity.class)));
