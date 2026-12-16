@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 
 /** On-device, non-generative lyric translation that preserves LRC timestamps and metadata. */
 final class LyricsTranslationEngine {
-    private static final Pattern TIMESTAMP_PREFIX = Pattern.compile("^((?:\\s*\\[[0-9]{1,3}:[0-9]{2}(?:[.:][0-9]{1,3})?\\])+\\s*)(.*)$");
+    private static final Pattern TIMESTAMP_PREFIX = Pattern.compile("^((?:\\s*\\[[0-9]{1,3}:[0-9]{2}(?:[.,:][0-9]{1,3})?\\])+\\s*)(.*)$");
     private static final Pattern METADATA = Pattern.compile("^\\s*\\[[a-zA-Z]+:.*\\]\\s*$");
 
     private LyricsTranslationEngine() { }
@@ -27,7 +27,7 @@ final class LyricsTranslationEngine {
             throw new IllegalArgumentException("Idioma de destino não suportado.");
         }
 
-        String sample = lyrics.replaceAll("\\[[0-9]{1,3}:[0-9]{2}(?:[.:][0-9]{1,3})?\\]", " ")
+        String sample = lyrics.replaceAll("\\[[0-9]{1,3}:[0-9]{2}(?:[.,:][0-9]{1,3})?\\]", " ")
                 .replaceAll("\\[[a-zA-Z]+:.*?\\]", " ")
                 .replaceAll("\\s+", " ").trim();
         if (sample.length() > 4000) sample = sample.substring(0, 4000);
