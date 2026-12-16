@@ -51,118 +51,135 @@ public final class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(20), dp(20), dp(28));
+        root.setPadding(dp(18), dp(18), dp(18), dp(30));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView mark = text("S", 23, CHAMPAGNE, true);
+        TextView mark = text("S", 22, Color.WHITE, true);
         mark.setGravity(Gravity.CENTER);
-        mark.setBackground(shape(0xFF292216, GOLD, 15, 1));
-        header.addView(mark, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        mark.setBackground(gradient(new int[]{0xFFFF596B, 0xFFB91F39}, 14, 0xFFFF596B));
+        header.addView(mark, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
         LinearLayout brandColumn = new LinearLayout(this);
         brandColumn.setOrientation(LinearLayout.VERTICAL);
-        brandColumn.setPadding(dp(11), 0, 0, 0);
-        brandColumn.addView(text("SOUNDIFY", 18, Color.WHITE, true));
-        TextView edition = text("MUSIC  /  YOUR SPACE", 9, MUTED, true);
-        LinearLayout.LayoutParams ep = wrap();
-        ep.topMargin = dp(3);
-        brandColumn.addView(edition, ep);
+        brandColumn.setPadding(dp(10), 0, 0, 0);
+        brandColumn.addView(text("SOUNDIFY", 17, Color.WHITE, true));
+        TextView edition = text("MUSIC  /  YOUR SPACE", 9, 0xFF9B969D, true);
+        LinearLayout.LayoutParams editionParams = wrap();
+        editionParams.topMargin = dp(3);
+        brandColumn.addView(edition, editionParams);
         header.addView(brandColumn, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView account = text("CONTA  ↗", 10, CHAMPAGNE, true);
+
+        TextView account = text("CONTA  ↗", 10, 0xFFFF8290, true);
         account.setGravity(Gravity.CENTER);
         account.setPadding(dp(13), 0, dp(13), 0);
-        account.setBackground(shape(SURFACE, 0xFF514326, 30, 1));
+        account.setBackground(shape(0xFF19151A, 0xFF54303A, 30, 1));
         account.setOnClickListener(v -> startActivity(new Intent(this, AccountActivity.class)));
         header.addView(account, new LinearLayout.LayoutParams(-2, dp(38)));
         root.addView(header);
 
-        TextView eyebrow = text("SUA EXPERIÊNCIA MUSICAL", 10, GOLD, true);
-        LinearLayout.LayoutParams ep2 = wrap();
-        ep2.topMargin = dp(31);
-        root.addView(eyebrow, ep2);
-        TextView headline = text("Sua trilha.\nDo seu jeito.", 34, Color.WHITE, true);
-        headline.setLineSpacing(dp(1), 1f);
-        LinearLayout.LayoutParams hp = wrap();
-        hp.topMargin = dp(8);
-        root.addView(headline, hp);
-        TextView subtitle = text("Organize suas músicas, acompanhe as letras e leve o player com você.", 13, MUTED, false);
-        subtitle.setLineSpacing(dp(3), 1f);
-        LinearLayout.LayoutParams sp = wrap();
-        sp.topMargin = dp(9);
-        root.addView(subtitle, sp);
+        TextView eyebrow = text("SUA CENTRAL DE MÚSICA", 10, 0xFFFF687A, true);
+        LinearLayout.LayoutParams eyebrowParams = wrap();
+        eyebrowParams.topMargin = dp(28);
+        root.addView(eyebrow, eyebrowParams);
+
+        TextView headline = text("Tudo no seu ritmo.", 30, Color.WHITE, true);
+        LinearLayout.LayoutParams headlineParams = wrap();
+        headlineParams.topMargin = dp(7);
+        root.addView(headline, headlineParams);
+
+        TextView subtitle = text("Acesse suas músicas e ferramentas sem perder tempo procurando.", 12,
+            0xFFAAA5AE, false);
+        subtitle.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams subtitleParams = wrap();
+        subtitleParams.topMargin = dp(6);
+        root.addView(subtitle, subtitleParams);
 
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setPadding(dp(19), dp(18), dp(19), dp(18));
-        hero.setBackground(gradient(new int[]{0xFF302717, 0xFF171511}, 22, 0xFF816B3B));
-        LinearLayout.LayoutParams heroLp = wrap();
-        heroLp.topMargin = dp(24);
-        root.addView(hero, heroLp);
+        hero.setPadding(dp(17), dp(16), dp(17), dp(16));
+        hero.setBackground(gradient(new int[]{0xFF391720, 0xFF191217}, 19, 0xFF71303E));
+        LinearLayout.LayoutParams heroParams = wrap();
+        heroParams.topMargin = dp(20);
+        root.addView(hero, heroParams);
 
         LinearLayout heroTop = new LinearLayout(this);
         heroTop.setGravity(Gravity.CENTER_VERTICAL);
-        TextView tag = text("SOUNDIFY PLAYER", 10, CHAMPAGNE, true);
-        heroTop.addView(tag, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView live = text("●  READY", 9, 0xFFD6B15C, true);
-        heroTop.addView(live);
+        heroTop.addView(text("PLAYER FLUTUANTE", 10, 0xFFFF8794, true),
+            new LinearLayout.LayoutParams(0, -2, 1));
+        heroTop.addView(text("SOUNDIFY CONTROL", 8, 0xFFB8AAB0, true));
         hero.addView(heroTop);
-        TextView heroTitle = text("Sua música sempre por perto.", 21, Color.WHITE, true);
-        LinearLayout.LayoutParams htp = wrap();
-        htp.topMargin = dp(13);
-        hero.addView(heroTitle, htp);
-        TextView heroDesc = text("Um painel compacto para controlar a reprodução enquanto usa outros aplicativos.", 12, 0xFFC7C0B1, false);
-        heroDesc.setLineSpacing(dp(2), 1f);
-        LinearLayout.LayoutParams hdp = wrap();
-        hdp.topMargin = dp(6);
-        hero.addView(heroDesc, hdp);
-        activateButton = text("ABRIR PLAYER FLUTUANTE     ↗", 11, 0xFF17130B, true);
+
+        TextView heroTitle = text("Sua música sempre por perto.", 19, Color.WHITE, true);
+        LinearLayout.LayoutParams heroTitleParams = wrap();
+        heroTitleParams.topMargin = dp(10);
+        hero.addView(heroTitle, heroTitleParams);
+
+        TextView heroDesc = text("Controle a reprodução enquanto usa outros aplicativos.", 11,
+            0xFFC7B9BE, false);
+        LinearLayout.LayoutParams heroDescParams = wrap();
+        heroDescParams.topMargin = dp(5);
+        hero.addView(heroDesc, heroDescParams);
+
+        activateButton = text("ABRIR PLAYER FLUTUANTE  ↗", 11, Color.WHITE, true);
         activateButton.setGravity(Gravity.CENTER);
-        activateButton.setBackground(shape(CHAMPAGNE, CHAMPAGNE, 13, 0));
-        LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(-1, dp(49));
-        abp.topMargin = dp(17);
-        hero.addView(activateButton, abp);
+        activateButton.setBackground(shape(0xFFE83A52, 0xFFE83A52, 11, 0));
+        LinearLayout.LayoutParams activateParams = new LinearLayout.LayoutParams(-1, dp(46));
+        activateParams.topMargin = dp(14);
+        hero.addView(activateButton, activateParams);
         activateButton.setOnClickListener(v -> activatePlayer());
 
         LinearLayout sectionHeader = new LinearLayout(this);
         sectionHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView section = text("EXPLORE", 11, CHAMPAGNE, true);
-        sectionHeader.addView(section, new LinearLayout.LayoutParams(0, -2, 1));
-        sectionHeader.addView(text("SEUS RECURSOS", 9, MUTED, true));
-        LinearLayout.LayoutParams sh = wrap();
-        sh.topMargin = dp(27);
-        root.addView(sectionHeader, sh);
+        LinearLayout.LayoutParams sectionParams = wrap();
+        sectionParams.topMargin = dp(24);
+        root.addView(sectionHeader, sectionParams);
+        sectionHeader.addView(text("ATALHOS", 11, Color.WHITE, true),
+            new LinearLayout.LayoutParams(0, -2, 1));
+        sectionHeader.addView(text("ACESSO RÁPIDO", 9, 0xFFFF7887, true));
 
         addFeatureRow(root,
-                new String[]{"♫", "▤"},
-                new String[]{"Biblioteca", "DONO"},
-                new String[]{"Arquivos e coleções locais", "Catálogo compartilhado"},
-                new Runnable[]{
-                    () -> startActivity(new Intent(this, LocalMediaActivity.class)),
-                    () -> startActivity(new Intent(this, DonoActivity.class))
-                });
+            new String[]{"♫", "▤"},
+            new String[]{"Biblioteca", "GLOBAL / DONO"},
+            new String[]{"Suas músicas e arquivos", "Catálogo compartilhado"},
+            new Runnable[]{
+                () -> startActivity(new Intent(this, LocalMediaActivity.class)),
+                () -> startActivity(new Intent(this, DonoActivity.class))
+            });
         addFeatureRow(root,
-                new String[]{"✧", "◷"},
-                new String[]{"AI Language", "Cronômetro"},
-                new String[]{"Letras e recursos de idioma", "Temporizador e controle de tempo"},
-                new Runnable[]{
-                    () -> startActivity(new Intent(this, AiLanguageActivity.class)),
-                    this::activatePlayer
-                });
+            new String[]{"≋", "◷"},
+            new String[]{"Letras e idioma", "Cronômetro"},
+            new String[]{"Letras e recursos de idioma", "Temporizador e controle de tempo"},
+            new Runnable[]{
+                () -> startActivity(new Intent(this, AiLanguageActivity.class)),
+                this::activatePlayer
+            });
+        addFeatureRow(root,
+            new String[]{"▣", "⚙"},
+            new String[]{"Backup e recuperação", "Configurações"},
+            new String[]{"Proteja sua coleção", "Ajustes do player flutuante"},
+            new Runnable[]{
+                () -> startActivity(new Intent(this, MusicBackupActivity.class)
+                    .putExtra("mode", "backup")),
+                this::activatePlayer
+            });
 
         LinearLayout footerCard = new LinearLayout(this);
         footerCard.setOrientation(LinearLayout.VERTICAL);
-        footerCard.setPadding(dp(15), dp(13), dp(15), dp(13));
-        footerCard.setBackground(shape(SURFACE, 0xFF30302D, 15, 1));
-        LinearLayout.LayoutParams fp = wrap();
-        fp.topMargin = dp(18);
-        root.addView(footerCard, fp);
-        TextView permissionTitle = text("PAINEL FLUTUANTE", 10, CHAMPAGNE, true);
+        footerCard.setPadding(dp(14), dp(13), dp(14), dp(13));
+        footerCard.setBackground(shape(0xFF141419, 0xFF302C34, 14, 1));
+        LinearLayout.LayoutParams footerParams = wrap();
+        footerParams.topMargin = dp(16);
+        root.addView(footerCard, footerParams);
+
+        TextView permissionTitle = text("STATUS DO PLAYER", 10, 0xFFFF8794, true);
         footerCard.addView(permissionTitle);
-        permissionStatus = text("Verificando permissão...", 11, MUTED, false);
-        LinearLayout.LayoutParams psp = wrap();
-        psp.topMargin = dp(6);
-        footerCard.addView(permissionStatus, psp);
-        TextView terms = text("TERMOS DE USO  ·  SOUNDIFY", 9, 0xFF77766F, true);
+        permissionStatus = text("Verificando permissão...", 11, 0xFFAAA5AE, false);
+        LinearLayout.LayoutParams statusParams = wrap();
+        statusParams.topMargin = dp(6);
+        footerCard.addView(permissionStatus, statusParams);
+
+        TextView terms = text("TERMOS DE USO  ·  SOUNDIFY", 9, 0xFF77737D, true);
         terms.setGravity(Gravity.CENTER);
         terms.setPadding(0, dp(22), 0, dp(5));
         terms.setOnClickListener(v -> {
@@ -171,6 +188,7 @@ public final class MainActivity extends Activity {
             startActivity(intent);
         });
         root.addView(terms);
+
         scroll.addView(root);
         setContentView(scroll);
     }
