@@ -8,7 +8,9 @@ import java.util.regex.Pattern;
 /** Parses LRC timestamps and resolves the active line with binary search. */
 final class SynchronizedLyricsManager {
     private static final Pattern TIMESTAMP = Pattern.compile(
-        "\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]");
+        "\\[(\\d{1,3}):(\\d{2})(?:[.,:](\\d{1,3}))?\\]");
+    private static final Pattern OFFSET = Pattern.compile(
+        "\\[offset\\s*:\\s*([+-]?\\d+)\\]", Pattern.CASE_INSENSITIVE);
 
     static final class Timeline {
         private final long[] timestamps;
@@ -49,6 +51,12 @@ final class SynchronizedLyricsManager {
     static Timeline parse(String lyrics) {
         if (lyrics == null || lyrics.isEmpty()) return new Timeline(new long[0], new int[0]);
         String[] lines = lyrics.split("\\r?\\n");
+        long offsetMs = 0L;
+        Matcher offsetMatcher = OFFSET.matcher(lyrics);
+        if (offsetMatcher.find()) {
+            try { offsetMs = Long.parseLong(offsetMatcher.group(1)); }
+            catch (NumberFormatException ignored) { offsetMs = 0L; }
+        }
         ArrayList<Entry> entries = new ArrayList<>();
         for (int i = 0; i < lines.length; i++) {
             Matcher matcher = TIMESTAMP.matcher(lines[i]);
@@ -61,7 +69,9 @@ final class SynchronizedLyricsManager {
                     long millis = fraction == null ? 0L
                         : Long.parseLong(fraction.length() == 1 ? fraction + "00"
                             : fraction.length() == 2 ? fraction + "0" : fraction);
-                    entries.add(new Entry((minutes * 60L + seconds) * 1000L + millis, i));
+                    long timestamp = (minutes * 60L + seconds) * 1000L + millis;
+                    timestamp = Math.max(0L, timestamp + offsetMs);
+                    entries.add(new Entry(timestamp, i));
                 } catch (NumberFormatException ignored) { }
             }
         }
