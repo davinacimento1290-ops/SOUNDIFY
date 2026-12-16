@@ -453,26 +453,28 @@ public class FloatingPlayerService extends Service {
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(13);
-        b.setTextColor(Color.WHITE);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(55, 145, 205)),
-            background(Color.rgb(22, 48, 78), Color.rgb(53, 115, 157), 12), null));
+        b.setTextColor(Color.rgb(242, 214, 138));
+        b.setMinHeight(dp(44));
+        b.setPadding(dp(12), dp(5), dp(12), dp(5));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(119, 91, 43)),
+            background(Color.rgb(27, 25, 20), Color.rgb(116, 91, 43), 13), null));
         return b;
     }
 
     private void showBubble() {
         if (bubble != null || !android.provider.Settings.canDrawOverlays(this)) return;
         bubble = new TextView(this);
-        bubble.setText("M");
-        bubble.setTextColor(Color.rgb(103, 232, 249));
+        bubble.setText("♫");
+        bubble.setTextColor(Color.rgb(242, 214, 138));
         bubble.setTextSize(21);
         bubble.setGravity(Gravity.CENTER);
         bubble.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         GradientDrawable bg = new GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            new int[]{Color.rgb(22, 49, 83), Color.rgb(25, 17, 55)}
+            new int[]{Color.rgb(47, 38, 23), Color.rgb(13, 13, 12)}
         );
         bg.setShape(GradientDrawable.OVAL);
-        bg.setStroke(dp(2), Color.rgb(72, 205, 255));
+        bg.setStroke(dp(2), Color.rgb(214, 177, 92));
         bubble.setBackground(bg);
         bubble.setElevation(dp(8));
 
@@ -551,12 +553,12 @@ public class FloatingPlayerService extends Service {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(14));
-        card.setBackground(background(Color.rgb(7, 13, 25), Color.rgb(56, 189, 248), 20));
+        card.setBackground(background(Color.rgb(8, 9, 11), Color.rgb(116, 91, 43), 20));
         card.setElevation(dp(16));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView brand = text("SOUNDIFY", 17, Color.rgb(103, 232, 249), true);
+        TextView brand = text("S O U N D I F Y", 16, Color.rgb(242, 214, 138), true);
         header.addView(brand, new LinearLayout.LayoutParams(0, dp(42), 1));
 
         Button minimize = button("—");
@@ -576,27 +578,27 @@ public class FloatingPlayerService extends Service {
         // Central de módulos: cada recurso abre sua própria tela dentro do Reprodutor.
         playerHome = new LinearLayout(this);
         playerHome.setOrientation(LinearLayout.VERTICAL);
-        TextView playerHeading = text("SOUNDIFY PLAYER", 17, Color.rgb(103, 232, 249), true);
+        TextView playerHeading = text("CENTRAL DE ÁUDIO", 17, Color.rgb(242, 214, 138), true);
         playerHome.addView(playerHeading, new LinearLayout.LayoutParams(-1, dp(34)));
-        TextView playerHint = text("Sua central de música. Escolha um módulo para abrir.", 11,
-            Color.rgb(160, 180, 205), false);
+        TextView playerHint = text("Reprodução, coleções e ferramentas em um só lugar.", 11,
+            Color.rgb(166, 157, 140), false);
         playerHome.addView(playerHint, new LinearLayout.LayoutParams(-1, dp(34)));
 
         addPlayerModuleRow(playerHome,
-            new String[]{"♫", "▤", "♥"},
-            new String[]{"Biblioteca", "Playlists", "Favoritos"},
+            new String[]{"♫", "▤", "★"},
+            new String[]{"Biblioteca", "Coleções", "Favoritas"},
             new String[]{"library", "playlists", "favorites"});
         addPlayerModuleRow(playerHome,
-            new String[]{"〽", "≋", "▥"},
-            new String[]{"Equalizador", "Letras", "Visualizador"},
-            new String[]{"equalizer", "lyrics", "visualizer"});
+            new String[]{"〽", "▥", "≋"},
+            new String[]{"Equalizador", "Visual", "Letras"},
+            new String[]{"equalizer", "visualizer", "lyrics"});
         addPlayerModuleRow(playerHome,
             new String[]{"◷", "◴", "⚙"},
-            new String[]{"Histórico", "Temporizador", "Configurações"},
+            new String[]{"Histórico", "Timer", "Ajustes"},
             new String[]{"history", "timer", "settings"});
         addPlayerModuleRow(playerHome,
-            new String[]{"🛡"},
-            new String[]{"Proteção local"},
+            new String[]{"◇"},
+            new String[]{"Armazenamento"},
             new String[]{"storage"});
         playerContent.addView(playerHome);
 
@@ -608,15 +610,15 @@ public class FloatingPlayerService extends Service {
         playerLibraryScreen.addView(libraryBack, new LinearLayout.LayoutParams(-1, dp(42)));
         libraryBack.setOnClickListener(v -> showPlayerHome());
 
-        TextView libraryHeading = text("MINHA BIBLIOTECA", 15, Color.rgb(103, 232, 249), true);
+        TextView libraryHeading = text("BIBLIOTECA DE ÁUDIO", 15, Color.rgb(242, 214, 138), true);
         LinearLayout.LayoutParams libraryHeadingParams = new LinearLayout.LayoutParams(-1, dp(32));
         libraryHeadingParams.topMargin = dp(6);
         playerLibraryScreen.addView(libraryHeading, libraryHeadingParams);
 
         LinearLayout libraryActions = new LinearLayout(this);
         libraryActions.setOrientation(LinearLayout.HORIZONTAL);
-        Button addMusicButton = button("+  ADICIONAR");
-        Button trashButton = button("▤  LIXEIRA");
+        Button addMusicButton = button("＋  IMPORTAR FAIXAS");
+        Button trashButton = button("⌑  ITENS REMOVIDOS");
         LinearLayout.LayoutParams libraryActionParams = new LinearLayout.LayoutParams(0, dp(44), 1);
         libraryActionParams.setMargins(dp(2), dp(6), dp(3), dp(2));
         libraryActions.addView(addMusicButton, libraryActionParams);
@@ -629,9 +631,9 @@ public class FloatingPlayerService extends Service {
 
         LinearLayout collectionActions = new LinearLayout(this);
         collectionActions.setOrientation(LinearLayout.HORIZONTAL);
-        Button playlistsButton = button("♫  PLAYLISTS");
-        Button favoritesButton = button("★  FAVORITOS");
-        Button queueButton = button("☷  FILA");
+        Button playlistsButton = button("♫  COLEÇÕES");
+        Button favoritesButton = button("★  FAVORITAS");
+        Button queueButton = button("≡  PRÓXIMAS");
         LinearLayout.LayoutParams collectionButtonParams = new LinearLayout.LayoutParams(0, dp(42), 1);
         collectionButtonParams.setMargins(dp(2), dp(3), dp(2), dp(3));
         collectionActions.addView(playlistsButton, collectionButtonParams);
@@ -780,7 +782,7 @@ public class FloatingPlayerService extends Service {
         musicSearchInput = new EditText(this);
         musicSearchInput.setSingleLine(true);
         musicSearchInput.setTextSize(12);
-        musicSearchInput.setHint("Pesquisar por música, artista ou álbum");
+        musicSearchInput.setHint("Buscar faixa, artista ou álbum");
         musicSearchInput.setTextColor(Color.WHITE);
         musicSearchInput.setHintTextColor(Color.rgb(125, 145, 170));
         musicSearchInput.setPadding(dp(12), 0, dp(12), 0);
@@ -866,18 +868,18 @@ public class FloatingPlayerService extends Service {
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
             tile.setPadding(dp(3), dp(5), dp(3), dp(5));
-            tile.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(45, 135, 190)),
-                background(Color.rgb(14, 29, 49), Color.rgb(45, 83, 119), 14), null));
+            tile.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(117, 91, 43)),
+                background(Color.rgb(22, 21, 18), Color.rgb(91, 72, 39), 14), null));
             tile.setElevation(dp(2));
             tile.setClickable(true);
             tile.setFocusable(true);
             LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, -1, 1);
             tileParams.setMargins(dp(3), 0, dp(3), 0);
             row.addView(tile, tileParams);
-            TextView icon = text(icons[i], 23, Color.rgb(103, 232, 249), true);
+            TextView icon = text(icons[i], 23, Color.rgb(242, 214, 138), true);
             icon.setGravity(Gravity.CENTER);
             tile.addView(icon, new LinearLayout.LayoutParams(-1, dp(38)));
-            TextView title = text(label, 10, Color.WHITE, true);
+            TextView title = text(label, 10, Color.rgb(245, 241, 231), true);
             title.setGravity(Gravity.CENTER);
             tile.addView(title, new LinearLayout.LayoutParams(-1, dp(28)));
             tile.setOnClickListener(v -> openPlayerModule(module, label));
@@ -2174,17 +2176,22 @@ public class FloatingPlayerService extends Service {
                 }
                 musicPlaylists.put(name, new ArrayList<>());
                 persistMusicCollections();
-                setMusicStatus("Playlist criada: " + name);
+                setMusicStatus("Playlist criada. Escolha as faixas da sua biblioteca.");
                 if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
                     buildPlaylistsModule();
-                } else showPlaylistsDialog();
+                }
+                if (musicUris.isEmpty()) {
+                    setMusicStatus("Playlist criada. Adicione músicas à biblioteca antes de selecionar faixas.");
+                    return;
+                }
+                showPlaylistTrackPicker(name);
             }).show();
     }
 
     private void showPlaylistActions(String name) {
         new AlertDialog.Builder(this).setTitle(name)
-            .setItems(new String[]{"Abrir/reproduzir", "Adicionar músicas da biblioteca",
-                "Renomear", "Excluir playlist"}, (dialog, which) -> {
+            .setItems(new String[]{"Reproduzir playlist", "Selecionar músicas da biblioteca",
+                "Renomear playlist", "Excluir playlist"}, (dialog, which) -> {
                 if (which == 0) playMusicPlaylist(name);
                 else if (which == 1) showPlaylistTrackPicker(name);
                 else if (which == 2) renameMusicPlaylist(name);
@@ -2226,7 +2233,7 @@ public class FloatingPlayerService extends Service {
                 chosen.add(i);
             }
         }
-        new AlertDialog.Builder(this).setTitle("Músicas de " + name)
+        new AlertDialog.Builder(this).setTitle("Selecionar faixas · " + name)
             .setMultiChoiceItems(labels.toArray(new String[0]), selected, (dialog, which, checked) -> {
                 if (checked && !chosen.contains(which)) chosen.add(which);
                 else if (!checked) chosen.remove(Integer.valueOf(which));
@@ -2237,6 +2244,9 @@ public class FloatingPlayerService extends Service {
                 for (int selectedIndex : chosen) tracks.add(musicUris.get(indices.get(selectedIndex)));
                 persistMusicCollections();
                 setMusicStatus("Playlist atualizada: " + name);
+                if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
+                    buildPlaylistsModule();
+                }
             }).show();
     }
 
@@ -3417,28 +3427,37 @@ public class FloatingPlayerService extends Service {
     private void buildPlaylistsModule() {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
-        playerModuleScreen.addView(text("MINHAS PLAYLISTS", 15,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
-        Button create = button("＋ Criar playlist");
-        playerModuleScreen.addView(create, new LinearLayout.LayoutParams(-1, dp(42)));
+        playerModuleScreen.addView(text("SUAS COLEÇÕES", 17,
+            Color.rgb(242, 214, 138), true), new LinearLayout.LayoutParams(-1, dp(34)));
+        playerModuleScreen.addView(text("Organize suas faixas e monte a sequência perfeita.", 11,
+            Color.rgb(166, 157, 140), false), new LinearLayout.LayoutParams(-1, dp(28)));
+        Button create = button("＋  NOVA PLAYLIST");
+        LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(-1, dp(48));
+        createParams.bottomMargin = dp(12);
+        playerModuleScreen.addView(create, createParams);
         create.setOnClickListener(v -> createMusicPlaylist());
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(2), 0, dp(8));
         scroll.addView(list);
         playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         if (musicPlaylists.isEmpty()) {
-            list.addView(text("Nenhuma playlist criada. Crie uma para organizar suas músicas.",
-                12, Color.rgb(190, 205, 225), false));
+            TextView empty = text("Ainda não há playlists. Crie uma e selecione as músicas da sua biblioteca na próxima etapa.",
+                12, Color.rgb(166, 157, 140), false);
+            empty.setPadding(dp(12), dp(18), dp(12), dp(18));
+            empty.setBackground(background(Color.rgb(20, 19, 16), Color.rgb(73, 59, 34), 14));
+            list.addView(empty);
             return;
         }
         for (String name : new ArrayList<>(musicPlaylists.keySet())) {
             ArrayList<String> tracks = musicPlaylists.get(name);
             int count = tracks == null ? 0 : tracks.size();
-            Button item = button(name + "  •  " + count + " faixa(s)");
+            Button item = button("♫   " + name + "\n      " + count + (count == 1 ? " faixa" : " faixas") + "  ·  Abrir opções");
             item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(46));
-            p.bottomMargin = dp(5);
+            item.setTextSize(12);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(62));
+            p.bottomMargin = dp(8);
             list.addView(item, p);
             item.setOnClickListener(v -> showPlaylistActions(name));
         }
