@@ -134,6 +134,12 @@ public class FloatingPlayerService extends Service {
     private final AudioManager.OnAudioFocusChangeListener musicAudioFocusListener = this::handleMusicAudioFocusChange;
     private Equalizer musicEqualizer;
     private TextView lyricsDisplay;
+    private TextView lyricsTrackLabel;
+    private TextView lyricsTimingLabel;
+    private Button lyricsOriginalTab;
+    private Button lyricsPortugueseTab;
+    private Button lyricsEnglishTab;
+    private int lastLyricsSecond = -1;
     private ScrollView lyricsScroll;
     private final HashMap<String, String> trackLyrics = new HashMap<>();
     private final HashMap<String, String> translatedLyricsCache = new HashMap<>();
@@ -587,21 +593,17 @@ public class FloatingPlayerService extends Service {
             new String[]{"Biblioteca", "Playlists", "Favoritos"},
             new String[]{"library", "playlists", "favorites"});
         addPlayerModuleRow(playerHome,
-            new String[]{"〽", "≋", "▥"},
-            new String[]{"Equalizador", "Letras", "Visualizador"},
-            new String[]{"equalizer", "lyrics", "visualizer"});
+            new String[]{"〽", "≋", "◷"},
+            new String[]{"Equalizador", "Letras", "Temporizador"},
+            new String[]{"equalizer", "lyrics", "timer"});
         addPlayerModuleRow(playerHome,
-            new String[]{"◷", "◴", "⚙"},
-            new String[]{"Histórico", "Temporizador", "Configurações"},
-            new String[]{"history", "timer", "settings"});
+            new String[]{"◴", "▥", "⚙"},
+            new String[]{"Histórico", "Visualizador", "Configurações"},
+            new String[]{"history", "visualizer", "settings"});
         addPlayerModuleRow(playerHome,
-            new String[]{"✎"},
-            new String[]{"Anotações"},
-            new String[]{"notes"});
-        addPlayerModuleRow(playerHome,
-            new String[]{"🛡"},
-            new String[]{"Proteção local"},
-            new String[]{"storage"});
+            new String[]{"✎", "🛡"},
+            new String[]{"Anotações", "Proteção local"},
+            new String[]{"notes", "storage"});
         playerContent.addView(playerHome);
 
         // Tela da Biblioteca: mantém os controles de reprodução já existentes.
@@ -2522,24 +2524,30 @@ public class FloatingPlayerService extends Service {
         lastRenderedLyricsText = null;
         lastRenderedLyricsLine = Integer.MIN_VALUE;
 
-        TextView track = text(currentLyricsUri == null ? "Nenhuma música selecionada"
+        lyricsTrackLabel = text(currentLyricsUri == null ? "Nenhuma música selecionada"
             : trackTitle(currentLyricsUri), 13, Color.WHITE, true);
-        playerModuleScreen.addView(track, new LinearLayout.LayoutParams(-1, dp(30)));
+        lyricsTrackLabel.setMaxLines(1);
+        lyricsTrackLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        playerModuleScreen.addView(lyricsTrackLabel, new LinearLayout.LayoutParams(-1, dp(30)));
 
         LinearLayout modes = new LinearLayout(this);
         modes.setOrientation(LinearLayout.HORIZONTAL);
-        Button originalMode = button("ORIGINAL");
-        Button portugueseMode = button("PORTUGUÊS");
-        Button englishMode = button("ENGLISH");
+        lyricsOriginalTab = button("ORIGINAL");
+        lyricsPortugueseTab = button("PORTUGUÊS");
+        lyricsEnglishTab = button("ENGLISH");
         LinearLayout.LayoutParams modeParams = new LinearLayout.LayoutParams(0, dp(42), 1);
         modeParams.setMargins(dp(2), dp(3), dp(2), dp(5));
-        modes.addView(originalMode, new LinearLayout.LayoutParams(modeParams));
-        modes.addView(portugueseMode, new LinearLayout.LayoutParams(modeParams));
-        modes.addView(englishMode, new LinearLayout.LayoutParams(modeParams));
+        modes.addView(lyricsOriginalTab, new LinearLayout.LayoutParams(modeParams));
+        modes.addView(lyricsPortugueseTab, new LinearLayout.LayoutParams(modeParams));
+        modes.addView(lyricsEnglishTab, new LinearLayout.LayoutParams(modeParams));
         playerModuleScreen.addView(modes);
-        originalMode.setOnClickListener(v -> selectLyricsLanguage("original"));
-        portugueseMode.setOnClickListener(v -> selectLyricsLanguage("pt"));
-        englishMode.setOnClickListener(v -> selectLyricsLanguage("en"));
+        lyricsOriginalTab.setOnClickListener(v -> selectLyricsLanguage("original"));
+        lyricsPortugueseTab.setOnClickListener(v -> selectLyricsLanguage("pt"));
+        lyricsEnglishTab.setOnClickListener(v -> selectLyricsLanguage("en"));
+        updateLyricsLanguageTabs();
+        lyricsTimingLabel = text("00:00 / 00:00  ·  AGUARDANDO REPRODUÇÃO", 10,
+            Color.rgb(160, 190, 220), true);
+        playerModuleScreen.addView(lyricsTimingLabel, new LinearLayout.LayoutParams(-1, dp(24)));
 
         TextView captionLabel = text("LEGENDA · O ÁUDIO ORIGINAL CONTINUA TOCANDO", 10,
             Color.rgb(191, 219, 254), true);
@@ -2547,14 +2555,14 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.addView(captionLabel);
         lyricsScroll = new ScrollView(this);
         lyricsScroll.setVerticalScrollBarEnabled(false);
-        lyricsDisplay = text("A letra sincronizada aparecerá aqui durante a reprodução.", 15,
+        lyricsDisplay = text("A letra sincronizada aparecerá aqui durante a reprodução.", 16,
             Color.WHITE, true);
         lyricsDisplay.setPadding(dp(13), dp(14), dp(13), dp(14));
         lyricsDisplay.setBackground(background(Color.rgb(12, 18, 30), Color.rgb(18, 29, 47), 12));
         lyricsDisplay.setLineSpacing(dp(7), 1.0f);
         lyricsDisplay.setIncludeFontPadding(false);
         lyricsScroll.addView(lyricsDisplay);
-        LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(-1, dp(150));
+        LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(-1, dp(220));
         lyricsParams.topMargin = dp(3);
         lyricsParams.bottomMargin = dp(8);
         playerModuleScreen.addView(lyricsScroll, lyricsParams);
@@ -2662,6 +2670,7 @@ public class FloatingPlayerService extends Service {
 
     private void selectLyricsLanguage(String mode) {
         lyricsLanguageMode = mode == null ? "original" : mode;
+        updateLyricsLanguageTabs();
         lastRenderedLyricsUri = null;
         lastRenderedLyricsText = null;
         lastRenderedLyricsLine = Integer.MIN_VALUE;
@@ -2669,6 +2678,46 @@ public class FloatingPlayerService extends Service {
         if ("original".equals(lyricsLanguageMode)) {
             setMusicStatus("Letra original selecionada. O áudio permanece inalterado.");
         }
+    }
+
+    private void updateLyricsLanguageTabs() {
+        styleLyricsTab(lyricsOriginalTab, "original".equals(lyricsLanguageMode));
+        styleLyricsTab(lyricsPortugueseTab, "pt".equals(lyricsLanguageMode));
+        styleLyricsTab(lyricsEnglishTab, "en".equals(lyricsLanguageMode));
+    }
+
+    private void styleLyricsTab(Button tab, boolean selected) {
+        if (tab == null) return;
+        tab.setTextColor(selected ? Color.WHITE : Color.rgb(170, 190, 210));
+        tab.setBackground(background(selected ? Color.rgb(20, 91, 135)
+            : Color.rgb(14, 27, 45), selected ? Color.rgb(75, 190, 245)
+            : Color.rgb(37, 57, 82), 12));
+        tab.setElevation(selected ? dp(3) : 0);
+    }
+
+    private String formatLyricsTime(long millis) {
+        long totalSeconds = Math.max(0L, millis) / 1000L;
+        long hours = totalSeconds / 3600L;
+        long minutes = (totalSeconds / 60L) % 60L;
+        long seconds = totalSeconds % 60L;
+        return hours > 0L
+            ? String.format(java.util.Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
+            : String.format(java.util.Locale.ROOT, "%02d:%02d", minutes, seconds);
+    }
+
+    private void updateLyricsTiming(long positionMs) {
+        if (lyricsTimingLabel == null) return;
+        int second = (int) Math.max(0L, positionMs / 1000L);
+        if (second == lastLyricsSecond) return;
+        lastLyricsSecond = second;
+        long duration = 0L;
+        try { if (musicPlayer != null) duration = Math.max(0L, musicPlayer.getDuration()); }
+        catch (Exception ignored) { }
+        boolean playing = false;
+        try { playing = musicPlayer != null && musicPlayer.isPlaying(); }
+        catch (Exception ignored) { }
+        lyricsTimingLabel.setText(formatLyricsTime(positionMs) + " / "
+            + formatLyricsTime(duration) + (playing ? "  ·  SINCRONIZANDO" : "  ·  PAUSADO"));
     }
 
     private void ensureLyricsTranslation(String uri, String source, String target) {
@@ -2716,6 +2765,14 @@ public class FloatingPlayerService extends Service {
         if (lyricsDisplay == null) return;
         String uri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : currentLyricsUri;
+        if (lyricsTrackLabel != null) {
+            String title = uri == null ? "Nenhuma música selecionada" : trackTitle(uri);
+            if (!title.contentEquals(lyricsTrackLabel.getText())) lyricsTrackLabel.setText(title);
+        }
+        long position = 0L;
+        try { if (musicPlayer != null) position = Math.max(0L, musicPlayer.getCurrentPosition()); }
+        catch (Exception ignored) { }
+        updateLyricsTiming(position);
         String original = uri == null ? "" : trackLyrics.containsKey(uri) ? trackLyrics.get(uri) : "";
         if (original.trim().isEmpty()) {
             String emptyMessage = "Nenhuma letra encontrada ainda. A busca automática continuará quando houver metadados.";
@@ -2737,10 +2794,7 @@ public class FloatingPlayerService extends Service {
             lyrics = translated;
         }
 
-        String[] lines = lyrics.split("\\r?\\n");
-        long position = 0L;
-        try { if (musicPlayer != null) position = Math.max(0L, musicPlayer.getCurrentPosition()); }
-        catch (Exception ignored) { }
+        String[] lines = lyrics.split("\\r?\\n", -1);
         int activeLine = findActiveLyricLine(lyrics, lines, position);
         boolean trackChanged = !uri.equals(lastRenderedLyricsUri);
         boolean contentChanged = !lyrics.equals(lastRenderedLyricsText);
@@ -2750,7 +2804,8 @@ public class FloatingPlayerService extends Service {
         SpannableStringBuilder styled = new SpannableStringBuilder();
         for (int i = 0; i < lines.length; i++) {
             int start = styled.length();
-            String visible = lines[i].replaceFirst("^\\s*(?:\\[[0-9]{1,3}:[0-9]{2}(?:[.:][0-9]{1,3})?\\])+\\s*", "");
+            String visible = lines[i].replaceFirst("^\\s*(?:\\[[0-9]{1,3}:[0-9]{2}(?:[.,:][0-9]{1,3})?\\])+\\s*", "");
+            if (visible.matches("^\\s*\\[[a-zA-Z]+:.*\\]\\s*$")) visible = "";
             styled.append(visible);
             if (i < lines.length - 1) styled.append('\n');
             if (i == activeLine) {
@@ -2788,7 +2843,7 @@ public class FloatingPlayerService extends Service {
         @Override public void run() {
             if (musicPlayer != null && musicPlayer.isPlaying()) {
                 renderLyricsAtCurrentPosition();
-                handler.postDelayed(this, 60L);
+                handler.postDelayed(this, 120L);
             }
         }
     };
