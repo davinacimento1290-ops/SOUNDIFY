@@ -20,11 +20,6 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (!SessionStore.hasToken(this)) {
-            startActivity(new Intent(this, AccountActivity.class));
-            finish();
-            return;
-        }
         int acceptedVersion = getSharedPreferences(TermsOfUseActivity.PREFS, MODE_PRIVATE)
                 .getInt(TermsOfUseActivity.KEY_ACCEPTED_VERSION, 0);
         if (acceptedVersion >= TermsOfUseActivity.TERMS_VERSION) {
@@ -79,6 +74,13 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams donoParams = new LinearLayout.LayoutParams(-1, dp(56));
         donoParams.topMargin = dp(10);
         root.addView(dono, donoParams);
+
+        Button account = new Button(this);
+        account.setText("CONTA SOUNDIFY · ENTRAR");
+        account.setOnClickListener(v -> startActivity(new Intent(this, AccountActivity.class)));
+        LinearLayout.LayoutParams accountParams = new LinearLayout.LayoutParams(-1, dp(48));
+        accountParams.topMargin = dp(8);
+        root.addView(account, accountParams);
 
         Button aiLanguage = new Button(this);
         aiLanguage.setText("AI LANGUAGE  ·  LETRAS E TRADUÇÃO");
