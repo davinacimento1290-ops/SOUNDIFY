@@ -362,3 +362,8 @@ def download_voice_conversion(task_id: str, u=Depends(current_user)):
         filename=f"soundify-{task_id}.wav",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+# Persistent shared media library; owner-only mutations are enforced server-side.
+from app.dono_library import router as dono_router
+app.include_router(dono_router)
