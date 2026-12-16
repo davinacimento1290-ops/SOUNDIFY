@@ -3791,9 +3791,16 @@ public class FloatingPlayerService extends Service {
         int insertAt = Math.min(2, playerModuleScreen.getChildCount());
         playerModuleScreen.addView(form, insertAt,
             new LinearLayout.LayoutParams(-1, -2));
-        nameInput.requestFocus();
-
-        cancel.setOnClickListener(v -> playerModuleScreen.removeView(form));
+        // Não força o teclado/foco a partir do Service: em alguns aparelhos isso
+        // derruba a janela overlay durante a abertura do formulário.
+        cancel.setOnClickListener(v -> {
+            try {
+                if (form.getParent() == playerModuleScreen) playerModuleScreen.removeView(form);
+            } catch (RuntimeException error) {
+                android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao fechar formulário.", error);
+                setMusicStatus("Não foi possível fechar o formulário.");
+            }
+        });
         save.setOnClickListener(v -> {
             String name = nameInput.getText() == null ? "" : nameInput.getText().toString().trim();
             if (name.isEmpty()) {
@@ -3830,11 +3837,12 @@ public class FloatingPlayerService extends Service {
         Button create = button("＋ Criar playlist");
         playerModuleScreen.addView(create, new LinearLayout.LayoutParams(-1, dp(42)));
         create.setOnClickListener(v -> showPlaylistCreatorInline());
-        ScrollView scroll = new ScrollView(this);
+        // O painel já está dentro de um ScrollView. Não criar outro ScrollView
+        // aninhado aqui: isso causava falhas de medição/toque em alguns overlays.
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(list);
-        playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        list.setPadding(0, dp(4), 0, dp(12));
+        playerModuleScreen.addView(list, new LinearLayout.LayoutParams(-1, -2));
         if (musicPlaylists.isEmpty()) {
             list.addView(text("Nenhuma playlist criada. Crie uma para organizar suas músicas.",
                 12, Color.rgb(190, 205, 225), false));
