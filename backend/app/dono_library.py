@@ -210,16 +210,17 @@ def setup_owner(data: dict, x_dono_setup_token: str | None = Header(default=None
 
 @router.post("/auth/login")
 def owner_login(data: dict):
-    email = str(data.get("email", "")).strip().lower()
+    # Existe apenas um proprietário DONO. O e-mail permanece como dado interno
+    # de provisionamento, mas não é solicitado na tela de acesso do aplicativo.
     password = str(data.get("password", ""))
     conn = _db()
     try:
-        row = conn.execute("SELECT id,password_hash FROM dono_admins WHERE email=?", (email,)).fetchone()
+        rows = conn.execute("SELECT id,password_hash FROM dono_admins LIMIT 2").fetchall()
     finally:
         conn.close()
-    if row is None or not _verify_password(password, row["password_hash"]):
-        raise HTTPException(401, "E-mail ou senha incorretos.")
-    return {"access_token": _issue("dono:" + row["id"]), "token_type": "bearer", "expires_in": 43200}
+    if len(rows) != 1 or not _verify_password(password, rows[0]["password_hash"]):
+        raise HTTPException(401, "Senha DONO incorreta ou administrador não configurado.")
+    return {"access_token": _issue("dono:" + rows[0]["id"]), "token_type": "bearer", "expires_in": 43200}
 
 @router.get("/auth/me")
 def owner_me(owner=Depends(_owner)):
