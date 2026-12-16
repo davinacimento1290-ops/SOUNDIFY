@@ -144,6 +144,24 @@ def _owner(token: str = Depends(_bearer)):
         raise HTTPException(401, "Sessão do proprietário revogada.")
     return {"id": row["id"], "email": row["email"]}
 
+
+def _viewer(token: str = Depends(_bearer)):
+    """Allow authenticated listeners and the configured owner to browse/play shared files."""
+    subject = _subject(token)
+    conn = _db()
+    try:
+        if subject.startswith("dono:"):
+            row = conn.execute("SELECT id,email FROM dono_admins WHERE id=?", (subject[5:],)).fetchone()
+            role = "owner"
+        else:
+            row = conn.execute("SELECT id,email FROM users WHERE id=?", (subject,)).fetchone()
+            role = "user"
+    finally:
+        conn.close()
+    if row is None:
+        raise HTTPException(401, "Sessão inválida ou revogada.")
+    return {"id": row["id"], "email": row["email"], "role": role}
+
 def _file_row(file_id: str):
     conn = _db()
     try:
@@ -227,7 +245,7 @@ def owner_me(owner=Depends(_owner)):
     return {"id": owner["id"], "email": owner["email"], "role": "owner"}
 
 @router.get("/files")
-def catalog(user=Depends(_user)):
+def catalog(user=Depends(_viewer)):
     conn = _db()
     try:
         rows = conn.execute("SELECT * FROM dono_files ORDER BY created_at DESC, id DESC").fetchall()
@@ -337,7 +355,7 @@ def delete_file(file_id: str, owner=Depends(_owner)):
     return {"deleted": True, "id": file_id}
 
 @router.get("/files/{file_id}/stream")
-def stream_file(file_id: str, user=Depends(_user)):
+def stream_file(file_id: str, user=Depends(_viewer)):
     row = _file_row(file_id)
     path = (_storage_dir() / row["storage_name"]).resolve()
     if path.parent != _storage_dir() or not path.is_file():
