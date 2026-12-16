@@ -2563,14 +2563,32 @@ public class FloatingPlayerService extends Service {
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Salvar", (dialog, which) -> {
                 String newName = input.getText().toString().trim();
-                if (newName.isEmpty() || (!newName.equals(oldName) && musicPlaylists.containsKey(newName))) {
-                    setMusicStatus("Nome vazio ou já utilizado.");
+                if (newName.isEmpty()) {
+                    setMusicStatus("Digite um nome para a coleção.");
                     return;
                 }
-                ArrayList<String> tracks = musicPlaylists.remove(oldName);
+                for (String existing : musicPlaylists.keySet()) {
+                    if (!existing.equals(oldName) && existing.equalsIgnoreCase(newName)) {
+                        setMusicStatus("Já existe uma coleção com esse nome.");
+                        return;
+                    }
+                }
+                ArrayList<String> tracks = musicPlaylists.get(oldName);
+                if (tracks == null) {
+                    setMusicStatus("A coleção não está mais disponível.");
+                    return;
+                }
+                musicPlaylists.remove(oldName);
                 musicPlaylists.put(newName, tracks);
-                persistMusicCollections();
-                showPlaylistsDialog();
+                if (!persistMusicCollections()) {
+                    musicPlaylists.remove(newName);
+                    musicPlaylists.put(oldName, tracks);
+                    setMusicStatus("Não foi possível renomear. O nome anterior foi restaurado.");
+                    return;
+                }
+                setMusicStatus("Coleção renomeada: " + newName);
+                if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE)
+                    buildPlaylistsModule();
             }).create();
             showServiceDialog(serviceDialog1);
     }
@@ -2580,23 +2598,37 @@ public class FloatingPlayerService extends Service {
             .setMessage("As músicas originais continuarão na biblioteca.")
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Excluir", (dialog, which) -> {
-                musicPlaylists.remove(name);
-                persistMusicCollections();
-                setMusicStatus("Playlist excluída.");
+                ArrayList<String> removed = musicPlaylists.remove(name);
+                if (removed == null) {
+                    setMusicStatus("A coleção não está mais disponível.");
+                    return;
+                }
+                if (!persistMusicCollections()) {
+                    musicPlaylists.put(name, removed);
+                    setMusicStatus("Não foi possível excluir. A coleção foi restaurada.");
+                    return;
+                }
+                setMusicStatus("Coleção excluída.");
+                if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE)
+                    buildPlaylistsModule();
             }).create();
             showServiceDialog(serviceDialog1);
     }
 
     private void toggleFavorite(String uri) {
-        if (favoriteMusicUris.contains(uri)) {
-            favoriteMusicUris.remove(uri);
-            setMusicStatus("Removida dos favoritos.");
-        } else {
-            favoriteMusicUris.add(uri);
-            setMusicStatus("Adicionada aos favoritos.");
+        boolean wasFavorite = favoriteMusicUris.contains(uri);
+        if (wasFavorite) favoriteMusicUris.remove(uri);
+        else favoriteMusicUris.add(uri);
+        if (!persistMusicCollections()) {
+            if (wasFavorite) favoriteMusicUris.add(uri);
+            else favoriteMusicUris.remove(uri);
+            setMusicStatus("Não foi possível salvar os favoritos. A lista anterior foi restaurada.");
+            return;
         }
-        persistMusicCollections();
+        setMusicStatus(wasFavorite ? "Removida das favoritas." : "Adicionada às favoritas.");
         renderMusicPlaylist();
+        if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE
+                && "favorites".equals(currentPlayerModule)) buildFavoritesModule();
     }
 
     private void playFavorites() {
