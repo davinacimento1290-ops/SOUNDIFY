@@ -2982,12 +2982,15 @@ public class FloatingPlayerService extends Service {
 
         SpannableStringBuilder styled = new SpannableStringBuilder();
         int activeLineStart = -1;
+        boolean hasVisibleLine = false;
         for (int i = 0; i < lines.length; i++) {
+            if (lines[i].matches("^\\s*\\[offset\\s*:\\s*[+-]?\\d+\\]\\s*$")) continue;
             int start = styled.length();
-            String visible = lines[i].replaceFirst("^\\s*\\[\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]\\s*", "");
+            String visible = lines[i].replaceFirst("^\\s*\\[\\d{1,3}:\\d{2}(?:[.,:]\\d{1,3})?\\]\\s*", "");
             if (i == activeLine) activeLineStart = start;
+            if (hasVisibleLine) styled.append('\n');
             styled.append(visible);
-            if (i < lines.length - 1) styled.append('\n');
+            hasVisibleLine = true;
             if (i == activeLine) {
                 // Mantém as linhas inativas neutras e destaca somente a linha
                 // sincronizada atual em vermelho, sem alterar a timeline.
