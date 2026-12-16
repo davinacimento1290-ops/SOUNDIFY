@@ -30,10 +30,10 @@ final class PlayerThemeManager {
     }
 
     private static final int[] ACCENTS = {
-        Color.rgb(56, 189, 248), Color.rgb(99, 102, 241), Color.rgb(168, 85, 247),
+        Color.rgb(250, 204, 21), Color.rgb(99, 102, 241), Color.rgb(168, 85, 247),
         Color.rgb(236, 72, 153), Color.rgb(34, 197, 94), Color.rgb(249, 115, 22)
     };
-    private static final int OLD_ACCENT = Color.rgb(103, 232, 249);
+    private static final int OLD_ACCENT = Color.rgb(250, 204, 21);
     private static final int OLD_MUTED = Color.rgb(160, 180, 205);
     private static final Map<View, Integer> ORIGINAL_TEXT_COLORS = new WeakHashMap<>();
 
@@ -65,8 +65,8 @@ final class PlayerThemeManager {
             return new Palette(background, surface, Color.WHITE,
                 Color.rgb(175, 190, 210), accent);
         }
-        return new Palette(Color.rgb(7, 13, 25), Color.rgb(14, 27, 45), Color.WHITE,
-            Color.rgb(160, 180, 205), accent);
+        return new Palette(Color.rgb(9, 9, 9), Color.rgb(23, 23, 23), Color.WHITE,
+            Color.rgb(170, 170, 170), accent);
     }
 
     static void apply(Context context, SharedPreferences preferences, View... roots) {
