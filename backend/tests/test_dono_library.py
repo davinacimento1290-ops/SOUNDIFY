@@ -47,7 +47,7 @@ def test_owner_setup_is_one_time_and_owner_login_works(client):
         json={"email": "other@example.com", "password": "Another-long-password-123"},
     )
     assert second.status_code == 409
-    login = client.post("/dono/auth/login", json={"email": "owner@example.com", "password": "A-long-test-password-123"})
+    login = client.post("/dono/auth/login", json={"password": "A-long-test-password-123"})
     assert login.status_code == 200
 
 
