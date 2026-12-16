@@ -17,23 +17,41 @@ import javax.crypto.spec.GCMParameterSpec;
 final class SessionStore {
     private static final String PREFS = "soundify_secure_session";
     private static final String TOKEN = "access_token";
+    private static final String DONO_TOKEN = "dono_access_token";
     private static final String KEY_ALIAS = "soundify_session_key";
+    private static final String DONO_KEY_ALIAS = "soundify_dono_session_key";
 
     private SessionStore() { }
 
     static synchronized void saveToken(Context context, String token) throws Exception {
+        saveEncrypted(context, TOKEN, token, KEY_ALIAS);
+    }
+
+    static synchronized String getToken(Context context) {
+        return getEncrypted(context, TOKEN, KEY_ALIAS);
+    }
+
+    static synchronized void saveDonoToken(Context context, String token) throws Exception {
+        saveEncrypted(context, DONO_TOKEN, token, DONO_KEY_ALIAS);
+    }
+
+    static synchronized String getDonoToken(Context context) {
+        return getEncrypted(context, DONO_TOKEN, DONO_KEY_ALIAS);
+    }
+
+    private static void saveEncrypted(Context context, String preference, String token, String alias) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, getKey());
+        cipher.init(Cipher.ENCRYPT_MODE, getKey(alias));
         byte[] iv = cipher.getIV();
         byte[] encrypted = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
         ByteBuffer buffer = ByteBuffer.allocate(4 + iv.length + encrypted.length);
         buffer.putInt(iv.length).put(iv).put(encrypted);
-        prefs(context).edit().putString(TOKEN, android.util.Base64.encodeToString(buffer.array(), android.util.Base64.NO_WRAP)).apply();
+        prefs(context).edit().putString(preference, android.util.Base64.encodeToString(buffer.array(), android.util.Base64.NO_WRAP)).apply();
     }
 
-    static synchronized String getToken(Context context) {
+    private static String getEncrypted(Context context, String preference, String alias) {
         try {
-            String stored = prefs(context).getString(TOKEN, null);
+            String stored = prefs(context).getString(preference, null);
             if (stored == null) return null;
             byte[] raw = android.util.Base64.decode(stored, android.util.Base64.NO_WRAP);
             ByteBuffer buffer = ByteBuffer.wrap(raw);
@@ -44,10 +62,10 @@ final class SessionStore {
             byte[] encrypted = new byte[buffer.remaining()];
             buffer.get(encrypted);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, getKey(), new GCMParameterSpec(128, iv));
+            cipher.init(Cipher.DECRYPT_MODE, getKey(alias), new GCMParameterSpec(128, iv));
             return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
         } catch (Exception error) {
-            clear(context);
+            clearPreference(context, preference);
             return null;
         }
     }
@@ -58,19 +76,27 @@ final class SessionStore {
     }
 
     static void clear(Context context) {
-        prefs(context).edit().remove(TOKEN).apply();
+        clearPreference(context, TOKEN);
+    }
+
+    static void clearDonoToken(Context context) {
+        clearPreference(context, DONO_TOKEN);
+    }
+
+    private static void clearPreference(Context context, String key) {
+        prefs(context).edit().remove(key).apply();
     }
 
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static SecretKey getKey() throws Exception {
+    private static SecretKey getKey(String alias) throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
-        if (store.containsAlias(KEY_ALIAS)) return (SecretKey) store.getKey(KEY_ALIAS, null);
+        if (store.containsAlias(alias)) return (SecretKey) store.getKey(alias, null);
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
+        generator.init(new KeyGenParameterSpec.Builder(alias,
                 KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
