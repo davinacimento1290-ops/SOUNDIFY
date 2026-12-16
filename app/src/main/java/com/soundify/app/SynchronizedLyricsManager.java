@@ -9,8 +9,10 @@ import java.util.regex.Pattern;
 final class SynchronizedLyricsManager {
     private static final Pattern TIMESTAMP = Pattern.compile(
         "\\[(\\d{1,3}):(\\d{2})(?:[.,:](\\d{1,3}))?\\]");
+    private static final Pattern OFFSET = Pattern.compile(
+        "\\[offset\\s*:\\s*([+-]?\\d+)\\]", Pattern.CASE_INSENSITIVE);
 
-    private static final Pattern OFFSET = Pattern.compile(\n        "\\\\[offset\\\\s*:\\\\s*([+-]?\\\\d+)\\\\]", Pattern.CASE_INSENSITIVE);\n\n    static final class Timeline {
+    static final class Timeline {
         private final long[] timestamps;
         private final int[] lineIndices;
 
@@ -49,7 +51,13 @@ final class SynchronizedLyricsManager {
     static Timeline parse(String lyrics) {
         if (lyrics == null || lyrics.isEmpty()) return new Timeline(new long[0], new int[0]);
         String[] lines = lyrics.split("\\r?\\n");
-        long offsetMs = 0L;\n        Matcher offsetMatcher = OFFSET.matcher(lyrics);\n        if (offsetMatcher.find()) {\n            try { offsetMs = Long.parseLong(offsetMatcher.group(1)); }\n            catch (NumberFormatException ignored) { offsetMs = 0L; }\n        }\n        ArrayList<Entry> entries = new ArrayList<>();
+        long offsetMs = 0L;
+        Matcher offsetMatcher = OFFSET.matcher(lyrics);
+        if (offsetMatcher.find()) {
+            try { offsetMs = Long.parseLong(offsetMatcher.group(1)); }
+            catch (NumberFormatException ignored) { offsetMs = 0L; }
+        }
+        ArrayList<Entry> entries = new ArrayList<>();
         for (int i = 0; i < lines.length; i++) {
             Matcher matcher = TIMESTAMP.matcher(lines[i]);
             while (matcher.find()) {
@@ -61,7 +69,9 @@ final class SynchronizedLyricsManager {
                     long millis = fraction == null ? 0L
                         : Long.parseLong(fraction.length() == 1 ? fraction + "00"
                             : fraction.length() == 2 ? fraction + "0" : fraction);
-                    long timestamp = (minutes * 60L + seconds) * 1000L + millis;\n                    timestamp = Math.max(0L, timestamp + offsetMs);\n                    entries.add(new Entry(timestamp, i));
+                    long timestamp = (minutes * 60L + seconds) * 1000L + millis;
+                    timestamp = Math.max(0L, timestamp + offsetMs);
+                    entries.add(new Entry(timestamp, i));
                 } catch (NumberFormatException ignored) { }
             }
         }
