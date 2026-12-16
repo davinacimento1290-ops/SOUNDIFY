@@ -55,10 +55,9 @@ def test_only_owner_can_upload_edit_and_delete_and_users_can_play(client):
     owner = create_owner(client)
     owner_headers = {"Authorization": f"Bearer {owner}"}
     audio = b"\xff\xfb\x90\x64" + (b"\x00" * 2048)
-    denied = client.post("/dono/files", headers=owner_headers, files={"file": ("track.mp3", audio, "audio/mpeg")})
-    assert denied.status_code == 403
-
     user_headers = {"Authorization": "Bearer " + _issue("user-1")}
+    denied = client.post("/dono/files", headers=user_headers, files={"file": ("track.mp3", audio, "audio/mpeg")})
+    assert denied.status_code == 403
     uploaded = client.post("/dono/files", headers=owner_headers, files={"file": ("track.mp3", audio, "audio/mpeg")})
     assert uploaded.status_code == 201
     file_id = uploaded.json()["id"]
