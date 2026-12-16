@@ -1966,7 +1966,7 @@ public class FloatingPlayerService extends Service {
         fields.addView(title);
         fields.addView(artist);
         fields.addView(album);
-        new AlertDialog.Builder(this)
+        AlertDialog serviceDialog1 = new AlertDialog.Builder(this)
             .setTitle("Editar informações da música")
             .setView(fields)
             .setNegativeButton("Cancelar", null)
@@ -1983,7 +1983,8 @@ public class FloatingPlayerService extends Service {
                 } catch (Exception ignored) {
                     setMusicStatus("Não foi possível salvar os metadados.");
                 }
-            }).show();
+            }).create();
+            showServiceDialog(serviceDialog1);
     }
 
     private String musicDisplayName(String uriString) {
@@ -2236,8 +2237,9 @@ public class FloatingPlayerService extends Service {
         try {
             ArrayList<String> snapshot = new ArrayList<>(musicTrashUris);
             if (snapshot.isEmpty()) {
-                new AlertDialog.Builder(this).setTitle("Lixeira").setMessage("A lixeira está vazia.")
-                    .setPositiveButton("Fechar", null).show();
+                AlertDialog serviceDialog1 = new AlertDialog.Builder(this).setTitle("Lixeira").setMessage("A lixeira está vazia.")
+                    .setPositiveButton("Fechar", null).create();
+            showServiceDialog(serviceDialog1);
                 return;
             }
             String[] labels = new String[snapshot.size()];
@@ -2247,10 +2249,11 @@ public class FloatingPlayerService extends Service {
                 if (title == null || title.trim().isEmpty()) title = musicDisplayName(uri);
                 labels[i] = title + "  •  Restaurar ou excluir";
             }
-            new AlertDialog.Builder(this).setTitle("Lixeira do SOUNDIFY")
+            AlertDialog serviceDialog2 = new AlertDialog.Builder(this).setTitle("Lixeira do SOUNDIFY")
                 .setItems(labels, (dialog, index) -> {
                     if (index >= 0 && index < snapshot.size()) showTrashItemActions(snapshot.get(index));
-                }).setNegativeButton("Fechar", null).show();
+                }).setNegativeButton("Fechar", null).create();
+            showServiceDialog(serviceDialog2);
         } catch (RuntimeException error) {
             setMusicStatus("Não foi possível abrir a lixeira. Tente novamente.");
         }
@@ -2259,13 +2262,14 @@ public class FloatingPlayerService extends Service {
     private void showTrashItemActions(String uri) {
         if (uri == null || !musicTrashUris.contains(uri)) return;
         try {
-            new AlertDialog.Builder(this)
+            AlertDialog serviceDialog1 = new AlertDialog.Builder(this)
                 .setTitle("Item da lixeira")
                 .setItems(new String[]{"Restaurar para a biblioteca", "Excluir permanentemente"}, (dialog, choice) -> {
                     if (!musicTrashUris.contains(uri)) return;
                     if (choice == 0) restoreTrashItem(uri);
                     else confirmPermanentDelete(uri);
-                }).show();
+                }).create();
+            showServiceDialog(serviceDialog1);
         } catch (RuntimeException error) {
             setMusicStatus("Não foi possível abrir as ações deste item.");
         }
@@ -2311,11 +2315,12 @@ public class FloatingPlayerService extends Service {
     private void confirmPermanentDelete(String uri) {
         if (uri == null || !musicTrashUris.contains(uri)) return;
         try {
-            new AlertDialog.Builder(this)
+            AlertDialog serviceDialog1 = new AlertDialog.Builder(this)
                 .setTitle("Excluir permanentemente?")
                 .setMessage("O arquivo será apagado do armazenamento privado do SOUNDIFY e não poderá ser restaurado.")
                 .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Excluir", (dialog, which) -> deleteTrashItem(uri)).show();
+                .setPositiveButton("Excluir", (dialog, which) -> deleteTrashItem(uri)).create();
+            showServiceDialog(serviceDialog1);
         } catch (RuntimeException error) {
             setMusicStatus("Não foi possível confirmar a exclusão.");
         }
@@ -2357,7 +2362,7 @@ public class FloatingPlayerService extends Service {
             Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
             ArrayList<String> options = new ArrayList<>(names);
             options.add("＋ Criar coleção");
-            new AlertDialog.Builder(this)
+            AlertDialog serviceDialog1 = new AlertDialog.Builder(this)
                 .setTitle(names.isEmpty() ? "Playlists" : "Suas coleções")
                 .setItems(options.toArray(new String[0]), (dialog, which) -> {
                     if (which < 0 || which >= options.size()) return;
@@ -2368,7 +2373,8 @@ public class FloatingPlayerService extends Service {
                         if (musicPlaylists.containsKey(selectedName)) showPlaylistActions(selectedName);
                         else setMusicStatus("Essa playlist foi alterada. Atualize a lista e tente novamente.");
                     }
-                }).setNegativeButton("Fechar", null).show();
+                }).setNegativeButton("Fechar", null).create();
+            showServiceDialog(serviceDialog1);
         } catch (RuntimeException error) {
             android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao abrir playlists.", error);
             setMusicStatus("Não foi possível abrir as playlists. Suas músicas foram preservadas.");
@@ -2388,7 +2394,7 @@ public class FloatingPlayerService extends Service {
             new android.text.InputFilter.LengthFilter(40)
         });
         try {
-            new AlertDialog.Builder(this).setTitle("Criar coleção").setView(input)
+            AlertDialog serviceDialog1 = new AlertDialog.Builder(this).setTitle("Criar coleção").setView(input)
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Criar", (dialog, which) -> {
                     try {
@@ -2422,7 +2428,8 @@ public class FloatingPlayerService extends Service {
                         android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao criar playlist.", error);
                         setMusicStatus("Não foi possível criar a playlist. Seus dados anteriores foram preservados.");
                     }
-                }).show();
+                }).create();
+            showServiceDialog(serviceDialog1);
         } catch (RuntimeException error) {
             android.util.Log.e("SOUNDIFY_PLAYLIST", "Não foi possível abrir o formulário de playlist.", error);
             setMusicStatus("O formulário de playlist não pôde ser aberto nesta janela.");
@@ -2435,9 +2442,9 @@ public class FloatingPlayerService extends Service {
             return;
         }
         try {
-            new AlertDialog.Builder(this).setTitle(name)
-                .setItems(new String[]{"Abrir/reproduzir", "Adicionar músicas da biblioteca",
-                    "Renomear", "Excluir playlist"}, (dialog, which) -> {
+            AlertDialog serviceDialog1 = new AlertDialog.Builder(this).setTitle(name)
+                .setItems(new String[]{"Reproduzir coleção", "Selecionar músicas",
+                    "Renomear coleção", "Excluir coleção"}, (dialog, which) -> {
                     if (!musicPlaylists.containsKey(name)) {
                         setMusicStatus("Essa playlist não está mais disponível.");
                         return;
@@ -2446,7 +2453,8 @@ public class FloatingPlayerService extends Service {
                     else if (which == 1) showPlaylistTrackPicker(name);
                     else if (which == 2) renameMusicPlaylist(name);
                     else if (which == 3) confirmDeleteMusicPlaylist(name);
-                }).show();
+                }).create();
+            showServiceDialog(serviceDialog1);
         } catch (RuntimeException error) {
             android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao abrir ações da playlist.", error);
             setMusicStatus("Não foi possível abrir esta playlist.");
@@ -2496,7 +2504,7 @@ public class FloatingPlayerService extends Service {
                 chosen.add(i);
             }
         }
-        new AlertDialog.Builder(this).setTitle("Músicas de " + name)
+        AlertDialog serviceDialog1 = new AlertDialog.Builder(this).setTitle("Faixas da coleção: " + name)
             .setMultiChoiceItems(labels.toArray(new String[0]), selected, (dialog, which, checked) -> {
                 if (checked && !chosen.contains(which)) chosen.add(which);
                 else if (!checked) chosen.remove(Integer.valueOf(which));
@@ -2524,7 +2532,8 @@ public class FloatingPlayerService extends Service {
                     return;
                 }
                 setMusicStatus("Playlist atualizada: " + name);
-            }).show();
+            }).create();
+            showServiceDialog(serviceDialog1);
     }
 
     private void showAddTrackToPlaylist(String uri) {
@@ -2534,7 +2543,7 @@ public class FloatingPlayerService extends Service {
             return;
         }
         ArrayList<String> names = new ArrayList<>(musicPlaylists.keySet());
-        new AlertDialog.Builder(this).setTitle("Adicionar a uma playlist")
+        AlertDialog serviceDialog1 = new AlertDialog.Builder(this).setTitle("Adicionar a uma coleção")
             .setItems(names.toArray(new String[0]), (dialog, which) -> {
                 ArrayList<String> tracks = musicPlaylists.get(names.get(which));
                 if (tracks == null) { setMusicStatus("A coleção selecionada não existe mais."); return; }
@@ -2542,14 +2551,15 @@ public class FloatingPlayerService extends Service {
                 if (!alreadyPresent) tracks.add(uri);
                 if (!persistMusicCollections()) { if (!alreadyPresent) tracks.remove(uri); setMusicStatus("Não foi possível salvar a alteração."); return; }
                 setMusicStatus("Adicionada a " + names.get(which));
-            }).show();
+            }).create();
+            showServiceDialog(serviceDialog1);
     }
 
     private void renameMusicPlaylist(String oldName) {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setText(oldName);
-        new AlertDialog.Builder(this).setTitle("Renomear playlist").setView(input)
+        AlertDialog serviceDialog1 = new AlertDialog.Builder(this).setTitle("Renomear coleção").setView(input)
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Salvar", (dialog, which) -> {
                 String newName = input.getText().toString().trim();
@@ -2561,18 +2571,20 @@ public class FloatingPlayerService extends Service {
                 musicPlaylists.put(newName, tracks);
                 persistMusicCollections();
                 showPlaylistsDialog();
-            }).show();
+            }).create();
+            showServiceDialog(serviceDialog1);
     }
 
     private void confirmDeleteMusicPlaylist(String name) {
-        new AlertDialog.Builder(this).setTitle("Excluir playlist?")
+        AlertDialog serviceDialog1 = new AlertDialog.Builder(this).setTitle("Excluir coleção?")
             .setMessage("As músicas originais continuarão na biblioteca.")
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Excluir", (dialog, which) -> {
                 musicPlaylists.remove(name);
                 persistMusicCollections();
                 setMusicStatus("Playlist excluída.");
-            }).show();
+            }).create();
+            showServiceDialog(serviceDialog1);
     }
 
     private void toggleFavorite(String uri) {
@@ -2713,7 +2725,7 @@ public class FloatingPlayerService extends Service {
     private void showEqualizerPresetDialog() {
         final String[] profiles = {"Flat", "Graves", "Vocal", "Agudos", "Clássico"};
         try {
-            new AlertDialog.Builder(this)
+            AlertDialog serviceDialog1 = new AlertDialog.Builder(this)
                 .setTitle("Perfis de equalização")
                 .setItems(profiles, (dialog, which) -> {
                     if (which < 0 || which >= profiles.length) return;
@@ -2721,7 +2733,8 @@ public class FloatingPlayerService extends Service {
                     handler.post(() -> applyEqualizerPreset(profiles[which]));
                 })
                 .setNegativeButton("Cancelar", null)
-                .show();
+                .create();
+            showServiceDialog(serviceDialog1);
         } catch (RuntimeException error) {
             android.util.Log.e("SOUNDIFY_EQ", "Falha ao abrir perfis de equalização.", error);
             setMusicStatus("Não foi possível abrir os perfis de equalização.");
@@ -3835,6 +3848,7 @@ public class FloatingPlayerService extends Service {
             }
             setMusicStatus("Playlist criada: " + name);
             buildPlaylistsModule();
+            showPlaylistTrackPicker(name);
         });
     }
 
@@ -3866,7 +3880,7 @@ public class FloatingPlayerService extends Service {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(46));
             p.bottomMargin = dp(5);
             list.addView(item, p);
-            item.setOnClickListener(v -> playMusicPlaylist(name));
+            item.setOnClickListener(v -> showPlaylistActions(name));
         }
     }
 
@@ -4113,7 +4127,7 @@ public class FloatingPlayerService extends Service {
                 ? musicUris.get(currentMusicIndex) : "") ? "▶  " : "") + trackTitle(uri);
         }
         try {
-            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Fila de reprodução • " + queue.size() + " faixa(s)")
+            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Próximas • " + queue.size() + " faixa(s)")
                 .setItems(labels, (menu, which) -> {
                     if (which < 0 || which >= queue.size()) return;
                     String selected = queue.get(which);
@@ -4359,7 +4373,7 @@ public class FloatingPlayerService extends Service {
                     timerDialog.dismiss();
                 });
             });
-            timerDialog.show();
+            showServiceDialog(timerDialog);
         });
         Button cancel = button("Cancelar temporizador");
         playerModuleScreen.addView(cancel, new LinearLayout.LayoutParams(-1, dp(44)));
@@ -4993,7 +5007,7 @@ public class FloatingPlayerService extends Service {
                 minutesInput.setError("Informe um valor entre 1 e 720 minutos.");
             }
         }));
-        dialog.show();
+        showServiceDialog(dialog);
     }
 
     private void showCountdownTimerControls() {
@@ -5042,7 +5056,7 @@ public class FloatingPlayerService extends Service {
             updateCountdownDisplay();
             dialog.dismiss();
         });
-        dialog.show();
+        showServiceDialog(dialog);
     }
 
     private void removeCountdownTimerOverlayView() {
