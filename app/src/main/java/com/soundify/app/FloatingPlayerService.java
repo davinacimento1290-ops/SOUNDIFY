@@ -588,6 +588,24 @@ public class FloatingPlayerService extends Service {
             Color.rgb(160, 180, 205), false);
         playerHome.addView(playerHint, new LinearLayout.LayoutParams(-1, dp(34)));
 
+        // Atalho persistente de repetição na central do player flutuante.
+        Button floatingRepeatButton = button(repeatMode == 2 ? "↻  REPETIR FAIXA: ATIVO"
+            : "↻  REPETIR FAIXA: DESATIVADO");
+        LinearLayout.LayoutParams floatingRepeatParams = new LinearLayout.LayoutParams(-1, dp(40));
+        floatingRepeatParams.setMargins(0, dp(2), 0, dp(7));
+        playerHome.addView(floatingRepeatButton, floatingRepeatParams);
+        floatingRepeatButton.setOnClickListener(v -> {
+            repeatMode = repeatMode == 2 ? 0 : 2;
+            floatingRepeatButton.setText(repeatMode == 2
+                ? "↻  REPETIR FAIXA: ATIVO" : "↻  REPETIR FAIXA: DESATIVADO");
+            persistMusicCollections();
+            if (musicPlayer != null) {
+                setMusicStatus(repeatMode == 2
+                    ? "Repetição contínua ativada. A faixa recomeçará ao terminar."
+                    : "Repetição contínua desativada.");
+            }
+        });
+
         addPlayerModuleRow(playerHome,
             new String[]{"♫", "▤", "♥"},
             new String[]{"Biblioteca", "Playlists", "Favoritos"},
