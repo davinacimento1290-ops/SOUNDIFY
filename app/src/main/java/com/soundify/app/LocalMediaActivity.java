@@ -104,13 +104,13 @@ public final class LocalMediaActivity extends Activity {
         root.setPadding(dp(16), dp(18), dp(16), dp(12));
         root.setBackgroundColor(Color.rgb(9, 9, 9));
 
-        TextView title = text("BIBLIOTECA LOCAL", 22, 0xFFFACC15, true);
+        TextView title = text("BIBLIOTECA DE ÁUDIO", 22, 0xFFFACC15, true);
         root.addView(title, matchWrap());
         TextView description = text("Reproduza arquivos MP3 e MP4 diretamente do armazenamento escolhido. Nenhum arquivo é enviado ao servidor.", 13, 0xFFD4D4D4, false);
         root.addView(description, matchWrapWithMargins(0, dp(6), 0, dp(12)));
 
         Button choose = new Button(this);
-        choose.setText("SELECIONAR PASTA (SNAPTUBE)");
+        choose.setText("SELECIONAR PASTA");
         choose.setOnClickListener(v -> chooseFolder());
         root.addView(choose, matchWrapWithMargins(0, 0, 0, dp(10)));
 
@@ -130,7 +130,7 @@ public final class LocalMediaActivity extends Activity {
         previous.setText("ANTERIOR");
         previous.setOnClickListener(v -> playIndex(Math.max(0, currentIndex - 1)));
         controls.addView(previous, new LinearLayout.LayoutParams(0, dp(48), 1));
-        playPause = text("REPRODUZIR", 12, 0xFF38BDF8, true);
+        playPause = text("REPRODUZIR", 12, 0xFFD6B15C, true);
         playPause.setGravity(Gravity.CENTER);
         playPause.setOnClickListener(v -> togglePlayback());
         controls.addView(playPause, new LinearLayout.LayoutParams(0, dp(48), 1));
@@ -164,7 +164,7 @@ public final class LocalMediaActivity extends Activity {
         timeLabel = text("00:00 / 00:00", 12, 0xFFA3A3A3, false);
         root.addView(timeLabel, matchWrap());
 
-        TextView listTitle = text("ARQUIVOS ENCONTRADOS", 14, 0xFF38BDF8, true);
+        TextView listTitle = text("MÍDIAS DISPONÍVEIS", 14, 0xFFD6B15C, true);
         root.addView(listTitle, matchWrapWithMargins(0, dp(14), 0, dp(6)));
         ScrollView scroll = new ScrollView(this);
         trackList = new LinearLayout(this);
