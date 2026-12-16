@@ -20,6 +20,13 @@ public class SynchronizedLyricsManagerTest {
         assertEquals(1, timeline.findActiveLine(2340L));
     }
 
+    @Test public void supportsCommaFractionTimestamps() {
+        SynchronizedLyricsManager.Timeline timeline =
+            SynchronizedLyricsManager.parse("[00:01,50]Linha com vírgula");
+        assertEquals(-1, timeline.findActiveLine(1499L));
+        assertEquals(0, timeline.findActiveLine(1500L));
+    }
+
     @Test public void supportsMultipleTimestampsOnOneLineAndSortsThem() {
         SynchronizedLyricsManager.Timeline timeline =
             SynchronizedLyricsManager.parse("[00:03.00][00:01.00]Repeated");
@@ -32,5 +39,18 @@ public class SynchronizedLyricsManagerTest {
             SynchronizedLyricsManager.parse("[00:75.00]bad\n[xx:01]bad\n[00:02.00]good");
         assertEquals(-1, timeline.findActiveLine(1000L));
         assertEquals(2, timeline.findActiveLine(2000L));
+    }
+
+    @Test public void appliesPositiveLrcOffsetToTimestamps() {
+        SynchronizedLyricsManager.Timeline timeline = SynchronizedLyricsManager.parse(
+            "[offset:+500]\n[00:01.00]Linha deslocada");
+        assertEquals(-1, timeline.findActiveLine(1499L));
+        assertEquals(1, timeline.findActiveLine(1500L));
+    }
+
+    @Test public void appliesNegativeOffsetWithoutNegativeTimelineValues() {
+        SynchronizedLyricsManager.Timeline timeline = SynchronizedLyricsManager.parse(
+            "[offset:-1500]\n[00:01,50]Linha ajustada");
+        assertEquals(1, timeline.findActiveLine(0L));
     }
 }
