@@ -2523,6 +2523,7 @@ public class FloatingPlayerService extends Service {
         lastRenderedLyricsUri = null;
         lastRenderedLyricsText = null;
         lastRenderedLyricsLine = Integer.MIN_VALUE;
+        lastLyricsSecond = -1;
 
         lyricsTrackLabel = text(currentLyricsUri == null ? "Nenhuma música selecionada"
             : trackTitle(currentLyricsUri), 13, Color.WHITE, true);
