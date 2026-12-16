@@ -2363,7 +2363,7 @@ public class FloatingPlayerService extends Service {
             ArrayList<String> options = new ArrayList<>(names);
             options.add("＋ Criar coleção");
             AlertDialog serviceDialog1 = new AlertDialog.Builder(this)
-                .setTitle(names.isEmpty() ? "Playlists" : "Suas coleções")
+                .setTitle(names.isEmpty() ? "Coleções" : "Suas coleções")
                 .setItems(options.toArray(new String[0]), (dialog, which) -> {
                     if (which < 0 || which >= options.size()) return;
                     if (which == names.size()) {
@@ -2404,7 +2404,7 @@ public class FloatingPlayerService extends Service {
                             return;
                         }
                         for (String existing : musicPlaylists.keySet()) {
-                            if (existing.equalsIgnoreCase(name)) {
+                            if (existing != null && existing.equalsIgnoreCase(name)) {
                                 setMusicStatus("Já existe uma playlist com esse nome.");
                                 return;
                             }
@@ -4323,12 +4323,15 @@ public class FloatingPlayerService extends Service {
 
         Button restoreBackup = button("RESTAURAR BACKUP");
         playerModuleScreen.addView(restoreBackup, new LinearLayout.LayoutParams(-1, dp(44)));
-        restoreBackup.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Restaurar biblioteca")
-            .setMessage("A restauração exige que a biblioteca local esteja vazia. Os arquivos do backup serão verificados por SHA-256 antes de serem registrados.")
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Escolher backup", (dialog, which) -> launchMusicBackup("import"))
-            .show());
+        restoreBackup.setOnClickListener(v -> {
+            AlertDialog restoreDialog = new AlertDialog.Builder(this)
+                .setTitle("Restaurar biblioteca")
+                .setMessage("A restauração exige que a biblioteca local esteja vazia. Os arquivos do backup serão verificados por SHA-256 antes de serem registrados.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Escolher backup", (dialog, which) -> launchMusicBackup("import"))
+                .create();
+            showServiceDialog(restoreDialog);
+        });
 
         TextView uninstallWarning = text(
             "Importante: a biblioteca interna é protegida contra falhas do processo, mas o Android apaga dados privados ao desinstalar o app. Exporte um backup para Documentos, cartão SD ou outro local seguro.",
