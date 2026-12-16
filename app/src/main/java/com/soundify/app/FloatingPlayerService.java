@@ -612,7 +612,7 @@ public class FloatingPlayerService extends Service {
             new String[]{"library", "playlists", "favorites"});
         addPlayerModuleRow(playerHome,
             new String[]{"〽", "≋", "◷"},
-            new String[]{"Equalizador", "Letras", "Temporizador"},
+            new String[]{"Equalizador", "Letras", "Cronômetro"},
             new String[]{"equalizer", "lyrics", "timer"});
         addPlayerModuleRow(playerHome,
             new String[]{"◴", "▥", "⚙"},
@@ -4024,7 +4024,7 @@ public class FloatingPlayerService extends Service {
     private void buildSleepTimerModule() {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
-        playerModuleScreen.addView(text("TEMPORIZADOR DE DESLIGAMENTO", 14,
+        playerModuleScreen.addView(text("CRONÔMETRO DE REPRODUÇÃO", 14,
             Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(42)));
         TextView status = text("Sem temporizador ativo.", 12, Color.rgb(190, 205, 225), false);
         playerModuleScreen.addView(status, new LinearLayout.LayoutParams(-1, dp(38)));
