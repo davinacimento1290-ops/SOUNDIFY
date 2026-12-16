@@ -743,6 +743,10 @@ public class FloatingPlayerService extends Service {
             new String[]{"Histórico", "Estatísticas", "Temporizador"},
             new String[]{"history", "statistics", "timer"});
         addPlayerModuleRow(playerHome,
+            new String[]{"✎"},
+            new String[]{"Anotações"},
+            new String[]{"notes"});
+        addPlayerModuleRow(playerHome,
             new String[]{"⚙"},
             new String[]{"Configurações"},
             new String[]{"settings"});
@@ -1117,6 +1121,12 @@ public class FloatingPlayerService extends Service {
         }
         if ("timer".equals(module)) {
             buildSleepTimerModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+            return;
+        }
+        if ("notes".equals(module)) {
+            buildNotesModule();
             playerModuleScreen.setVisibility(View.VISIBLE);
             animateScreenIn(playerModuleScreen);
             return;
@@ -5273,6 +5283,124 @@ public class FloatingPlayerService extends Service {
         view.setAlpha(0f);
         view.setTranslationY(dp(8));
         view.animate().alpha(1f).translationY(0f).setDuration(170L).start();
+    }
+
+    private void buildNotesModule() {
+        playerModuleScreen.removeAllViews();
+        addModuleBackButton();
+        playerModuleScreen.addView(text("ANOTAÇÕES", 15,
+            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
+        playerModuleScreen.addView(text("Escreva uma nota. Ela é salva automaticamente neste aparelho.",
+            11, Color.rgb(190, 205, 225), false),
+            new LinearLayout.LayoutParams(-1, dp(34)));
+
+        SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+        EditText notesInput = new EditText(this);
+        notesInput.setTextColor(Color.WHITE);
+        notesInput.setHintTextColor(Color.rgb(130, 150, 175));
+        notesInput.setHint("Digite suas anotações aqui…");
+        notesInput.setTextSize(14);
+        notesInput.setGravity(Gravity.TOP | Gravity.START);
+        notesInput.setMinLines(5);
+        notesInput.setMaxLines(9);
+        notesInput.setPadding(dp(12), dp(10), dp(12), dp(10));
+        notesInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        notesInput.setBackground(background(Color.rgb(12, 24, 40), Color.rgb(45, 83, 119), 12));
+        notesInput.setText(prefs.getString("floating_notes_text", ""));
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(-1, dp(170));
+        inputParams.topMargin = dp(8);
+        playerModuleScreen.addView(notesInput, inputParams);
+
+        notesInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                prefs.edit().putString("floating_notes_text", s == null ? "" : s.toString()).apply();
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+
+        Button showCompact = button("▤  Mostrar anotações compactas");
+        LinearLayout.LayoutParams showParams = new LinearLayout.LayoutParams(-1, dp(46));
+        showParams.topMargin = dp(10);
+        playerModuleScreen.addView(showCompact, showParams);
+        showCompact.setOnClickListener(v -> {
+            prefs.edit().putString("floating_notes_text", notesInput.getText().toString()).apply();
+            showCompactNotesOverlay();
+        });
+    }
+
+    private void showCompactNotesOverlay() {
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Permita sobreposição para mostrar as anotações.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (compactLyricsOverlay != null) return;
+        removeMiniPlayerOverlay();
+        if (panelOpen) closePanel();
+        stopLyricsSynchronization();
+        if (bubble != null) {
+            try { windowManager.removeView(bubble); } catch (Exception ignored) { }
+            bubble = null;
+        }
+
+        SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
+        LinearLayout compact = new LinearLayout(this);
+        compact.setOrientation(LinearLayout.VERTICAL);
+        compact.setPadding(dp(12), dp(8), dp(12), dp(8));
+        compact.setBackground(background(Color.argb(238, 10, 16, 29), Color.rgb(75, 85, 99), 14));
+        compact.setElevation(dp(10));
+
+        TextView title = text("✎  ANOTAÇÕES  ·  tocar para voltar", 10, Color.WHITE, true);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        compact.addView(title, new LinearLayout.LayoutParams(-1, dp(24)));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setFillViewport(false);
+        TextView noteText = text("", 13, Color.WHITE, false);
+        noteText.setGravity(Gravity.TOP | Gravity.START);
+        noteText.setPadding(0, dp(2), 0, dp(2));
+        String savedNote = prefs.getString("floating_notes_text", "");
+        noteText.setText(savedNote.trim().isEmpty() ? "Nenhuma anotação escrita." : savedNote);
+        scroll.addView(noteText, new ScrollView.LayoutParams(-1, -2));
+        compact.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        compact.setOnClickListener(v -> {
+            if (compactLyricsOverlay != null) {
+                try { windowManager.removeView(compactLyricsOverlay); } catch (Exception ignored) { }
+            }
+            compactLyricsOverlay = null;
+            compactLyricsText = null;
+            compactLyricsScroll = null;
+            compactLyricsTitle = null;
+            compactLyricsMode = false;
+            showBubble();
+        });
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            Math.min(dp(300), getResources().getDisplayMetrics().widthPixels - dp(24)), dp(112),
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        params.y = dp(42);
+        try {
+            windowManager.addView(compact, params);
+            compactLyricsOverlay = compact;
+            compactLyricsMode = false;
+        } catch (Exception error) {
+            compactLyricsOverlay = null;
+            compactLyricsText = null;
+            compactLyricsScroll = null;
+            compactLyricsTitle = null;
+            showBubble();
+            android.util.Log.e("SOUNDIFY_NOTES", "Falha ao abrir anotações compactas.", error);
+            Toast.makeText(this, "Não foi possível abrir as anotações compactas.", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void buildVisualizerModule() {
