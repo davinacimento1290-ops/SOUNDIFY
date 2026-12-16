@@ -648,8 +648,8 @@ public class FloatingPlayerService extends Service {
         nowPlayingCard.setOrientation(LinearLayout.HORIZONTAL);
         nowPlayingCard.setGravity(Gravity.CENTER_VERTICAL);
         nowPlayingCard.setPadding(dp(12), dp(8), dp(12), dp(8));
-        nowPlayingCard.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(45, 135, 190)),
-            background(Color.rgb(10, 25, 43), Color.rgb(44, 108, 151), 16), null));
+        nowPlayingCard.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(117, 91, 43)),
+            background(Color.rgb(20, 19, 16), Color.rgb(91, 72, 39), 16), null));
         nowPlayingCard.setElevation(dp(3));
         LinearLayout.LayoutParams nowPlayingParams = new LinearLayout.LayoutParams(-1, dp(72));
         nowPlayingParams.topMargin = dp(8);
@@ -657,7 +657,7 @@ public class FloatingPlayerService extends Service {
         playerLibraryScreen.addView(nowPlayingCard, nowPlayingParams);
         TextView nowPlayingGlyph = text("♫", 27, Color.rgb(103, 232, 249), true);
         nowPlayingGlyph.setGravity(Gravity.CENTER);
-        nowPlayingGlyph.setBackground(background(Color.rgb(20, 48, 75), Color.rgb(43, 112, 154), 12));
+        nowPlayingGlyph.setBackground(background(Color.rgb(37, 31, 21), Color.rgb(101, 79, 39), 12));
         nowPlayingCard.addView(nowPlayingGlyph, new LinearLayout.LayoutParams(dp(52), dp(52)));
         LinearLayout nowPlayingText = new LinearLayout(this);
         nowPlayingText.setOrientation(LinearLayout.VERTICAL);
@@ -784,9 +784,9 @@ public class FloatingPlayerService extends Service {
         musicSearchInput.setTextSize(12);
         musicSearchInput.setHint("Buscar faixa, artista ou álbum");
         musicSearchInput.setTextColor(Color.WHITE);
-        musicSearchInput.setHintTextColor(Color.rgb(125, 145, 170));
+        musicSearchInput.setHintTextColor(Color.rgb(166, 157, 140));
         musicSearchInput.setPadding(dp(12), 0, dp(12), 0);
-        musicSearchInput.setBackground(background(Color.rgb(14, 27, 45), Color.rgb(37, 57, 82), 10));
+        musicSearchInput.setBackground(background(Color.rgb(22, 21, 18), Color.rgb(91, 72, 39), 10));
         playerLibraryScreen.addView(musicSearchInput, new LinearLayout.LayoutParams(-1, dp(42)));
         musicSearchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
