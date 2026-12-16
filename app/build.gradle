@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-def soundifyApiBaseUrl = project.findProperty('SOUNDIFY_API_BASE_URL') ?: ''
+def soundifyApiBaseUrl = project.findProperty('SOUNDIFY_API_BASE_URL') ?: 'https://soundify-api-production.up.railway.app'
 
 android {
     namespace 'com.soundify.app'
