@@ -944,6 +944,8 @@ public class FloatingPlayerService extends Service {
 
     private void loadGlobalCatalog(LinearLayout tracks, TextView status) {
         String userToken = SessionStore.getToken(this);
+        boolean ownerSession = userToken == null || userToken.isEmpty();
+        if (ownerSession) userToken = SessionStore.getDonoToken(this);
         if (userToken == null || userToken.isEmpty()) {
             tracks.removeAllViews();
             status.setText("Entre na sua conta Soundify para acessar o catálogo GLOBAL.");
@@ -953,7 +955,7 @@ public class FloatingPlayerService extends Service {
         journalExecutor.execute(() -> {
             HttpURLConnection connection = null;
             try {
-                URL url = new URL(globalApiBase() + "/dono/files");
+                URL url = new URL(globalApiBase() + (ownerSession ? "/dono/admin/files" : "/dono/files"));
                 connection = (HttpURLConnection) url.openConnection();
                 connection.setRequestMethod("GET");
                 connection.setConnectTimeout(12000);
@@ -1021,6 +1023,7 @@ public class FloatingPlayerService extends Service {
 
     private void downloadAndPlayGlobal(JSONObject item) {
         String token = SessionStore.getToken(this);
+        if (token == null || token.isEmpty()) token = SessionStore.getDonoToken(this);
         String id = item.optString("id", "");
         String streamPath = item.optString("stream_url", "");
         String extension = item.optString("type", "mp3").toLowerCase(java.util.Locale.ROOT);
