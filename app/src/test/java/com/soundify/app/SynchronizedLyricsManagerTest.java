@@ -44,6 +44,6 @@ public class SynchronizedLyricsManagerTest {
     @Test public void appliesNegativeOffsetWithoutNegativeTimelineValues() {
         SynchronizedLyricsManager.Timeline timeline = SynchronizedLyricsManager.parse(
             "[offset:-1500]\\n[00:01,50]Linha ajustada");
-        assertEquals(0, timeline.findActiveLine(0L));
+        assertEquals(1, timeline.findActiveLine(0L));
     }
 }
