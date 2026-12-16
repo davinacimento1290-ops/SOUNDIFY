@@ -65,6 +65,10 @@ def test_only_owner_can_upload_edit_and_delete_and_users_can_play(client):
     streamed = client.get(f"/dono/files/{file_id}/stream", headers=user_headers)
     assert streamed.status_code == 200
     assert streamed.content == audio
+    # The owner can also browse and play the same shared catalog from the floating player.
+    assert client.get("/dono/files", headers=owner_headers).json()["count"] == 1
+    owner_stream = client.get(f"/dono/files/{file_id}/stream", headers=owner_headers)
+    assert owner_stream.status_code == 200 and owner_stream.content == audio
     renamed = client.patch(f"/dono/files/{file_id}", headers=owner_headers, json={"name": "Minha faixa"})
     assert renamed.status_code == 200 and renamed.json()["name"] == "Minha faixa"
     deleted = client.delete(f"/dono/files/{file_id}", headers=owner_headers)
