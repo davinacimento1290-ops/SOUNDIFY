@@ -918,9 +918,18 @@ public class FloatingPlayerService extends Service {
         });
         repeatButton.setOnClickListener(v -> {
             repeatMode = (repeatMode + 1) % 3;
+            if (musicPlayer != null) musicPlayer.setRepeatOne(repeatMode == 2);
+            if (repeatMode == 2) {
+                handler.removeCallbacks(crossfadeMonitor);
+                cancelCrossfade();
+            } else if (musicPlayer != null && musicPlayer.isPlaying()) {
+                handler.removeCallbacks(crossfadeMonitor);
+                handler.postDelayed(crossfadeMonitor, 250L);
+            }
             repeatButton.setText(repeatMode == 0 ? "↻  REPETIR: OFF"
                 : repeatMode == 1 ? "↻  REPETIR: FILA" : "↻  REPETIR: FAIXA");
             persistMusicCollections();
+            persistPlaybackSession();
         });
 
         Button sortButton = button(musicSortLabel());
@@ -2443,22 +2452,64 @@ public class FloatingPlayerService extends Service {
         }
         try {
             AlertDialog serviceDialog1 = new AlertDialog.Builder(this).setTitle(name)
-                .setItems(new String[]{"Reproduzir coleção", "Selecionar músicas",
+                .setItems(new String[]{"Reproduzir coleção", "Ver músicas", "Selecionar músicas",
                     "Renomear coleção", "Excluir coleção"}, (dialog, which) -> {
                     if (!musicPlaylists.containsKey(name)) {
                         setMusicStatus("Essa playlist não está mais disponível.");
                         return;
                     }
                     if (which == 0) playMusicPlaylist(name);
-                    else if (which == 1) showPlaylistTrackPicker(name);
-                    else if (which == 2) renameMusicPlaylist(name);
-                    else if (which == 3) confirmDeleteMusicPlaylist(name);
+                    else if (which == 1) showPlaylistTracks(name);
+                    else if (which == 2) showPlaylistTrackPicker(name);
+                    else if (which == 3) renameMusicPlaylist(name);
+                    else if (which == 4) confirmDeleteMusicPlaylist(name);
                 }).create();
             showServiceDialog(serviceDialog1);
         } catch (RuntimeException error) {
             android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao abrir ações da playlist.", error);
             setMusicStatus("Não foi possível abrir esta playlist.");
         }
+    }
+
+    private void showPlaylistTracks(String name) {
+        ArrayList<String> storedTracks = musicPlaylists.get(name);
+        if (storedTracks == null) {
+            setMusicStatus("Playlist não encontrada.");
+            return;
+        }
+        ArrayList<String> tracks = new ArrayList<>();
+        ArrayList<String> labels = new ArrayList<>();
+        for (String uri : new ArrayList<>(storedTracks)) {
+            if (uri == null || !musicUris.contains(uri)) continue;
+            tracks.add(uri);
+            labels.add(trackTitle(uri));
+        }
+        if (tracks.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle(name)
+                .setMessage("Esta playlist ainda não tem músicas disponíveis.")
+                .setPositiveButton("OK", null).show();
+            return;
+        }
+        String[] items = new String[tracks.size()];
+        for (int i = 0; i < tracks.size(); i++) items[i] = (i + 1) + ". " + labels.get(i);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle(name + " • " + tracks.size() + " músicas")
+            .setItems(items, (d, which) -> {
+                if (which < 0 || which >= tracks.size()) return;
+                playbackQueue.clear();
+                playbackQueue.addAll(tracks);
+                playbackQueueOrder.clear();
+                playbackQueueOrder.addAll(tracks);
+                String selectedUri = tracks.get(which);
+                int libraryIndex = musicUris.indexOf(selectedUri);
+                if (libraryIndex >= 0) {
+                    setMusicStatus("Playlist: " + name);
+                    playMusic(libraryIndex);
+                }
+            })
+            .setNegativeButton("Fechar", null)
+            .create();
+        showServiceDialog(dialog);
     }
 
     private void playMusicPlaylist(String name) {
@@ -3167,6 +3218,7 @@ public class FloatingPlayerService extends Service {
         currentMusicIndex = index;
         try {
             final Media3PlaybackEngine engine = new Media3PlaybackEngine(this);
+            engine.setRepeatOne(repeatMode == 2);
             musicPlayer = engine;
             final String selectedTrackUri = selectedUri;
             engine.prepare(Uri.parse(selectedTrackUri), new Media3PlaybackEngine.Listener() {
@@ -3318,7 +3370,7 @@ public class FloatingPlayerService extends Service {
     }
 
     private void maybeStartCrossfade() {
-        if (musicPlayer == null || audioDucked) return;
+        if (musicPlayer == null || audioDucked || repeatMode == 2) return;
         SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
         long configuredDuration = Math.max(0, Math.min(10000,
             prefs.getInt("crossfade_duration_ms", 3000)));
