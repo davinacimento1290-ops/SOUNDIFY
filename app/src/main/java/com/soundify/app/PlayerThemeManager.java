@@ -31,7 +31,7 @@ final class PlayerThemeManager {
 
     private static final int[] ACCENTS = {
         Color.rgb(214, 177, 92), Color.rgb(168, 142, 84), Color.rgb(168, 85, 247),
-        Color.rgb(236, 72, 153), Color.rgb(119, 148, 112), Color.rgb(190, 130, 66)
+        Color.rgb(236, 72, 153), Color.rgb(34, 197, 94), Color.rgb(249, 115, 22)
     };
     private static final int OLD_ACCENT = Color.rgb(103, 232, 249);
     private static final int OLD_MUTED = Color.rgb(160, 180, 205);
@@ -46,11 +46,27 @@ final class PlayerThemeManager {
         boolean light = "light".equals(mode);
         int accentIndex = Math.max(0, Math.min(ACCENTS.length - 1,
             preferences.getInt("player_theme_accent", 0)));
-        return light
-            ? new Palette(Color.rgb(242, 246, 252), Color.WHITE, Color.rgb(18, 29, 45),
-                Color.rgb(91, 107, 128), ACCENTS[accentIndex])
-            : new Palette(Color.rgb(8, 9, 11), Color.rgb(22, 21, 18), Color.rgb(245, 241, 231),
-                Color.rgb(166, 157, 140), ACCENTS[accentIndex]);
+        boolean dynamic = preferences.getBoolean("player_theme_dynamic_color", false);
+        int accent = dynamic
+            ? preferences.getInt("player_theme_dynamic_accent_color", ACCENTS[accentIndex])
+            : ACCENTS[accentIndex];
+        if (light) {
+            return new Palette(Color.rgb(242, 246, 252), Color.WHITE, Color.rgb(18, 29, 45),
+                Color.rgb(91, 107, 128), accent);
+        }
+        if (dynamic) {
+            float[] hsv = new float[3];
+            Color.colorToHSV(accent, hsv);
+            hsv[1] = 0.52f;
+            hsv[2] = 0.105f;
+            int background = Color.HSVToColor(hsv);
+            hsv[2] = 0.19f;
+            int surface = Color.HSVToColor(hsv);
+            return new Palette(background, surface, Color.WHITE,
+                Color.rgb(175, 190, 210), accent);
+        }
+        return new Palette(Color.rgb(9, 9, 9), Color.rgb(23, 23, 23), Color.WHITE,
+            Color.rgb(170, 170, 170), accent);
     }
 
     static void apply(Context context, SharedPreferences preferences, View... roots) {
