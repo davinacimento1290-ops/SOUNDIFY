@@ -3554,6 +3554,7 @@ public class FloatingPlayerService extends Service {
     }
 
     private void buildLyricsModule() {
+        playerModuleScreen.removeAllViews();
         Button back = button("‹  Voltar à central");
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
         back.setOnClickListener(v -> showPlayerHome());
@@ -4674,7 +4675,8 @@ public class FloatingPlayerService extends Service {
         list.setPadding(0, dp(6), 0, dp(8));
         scroll.addView(list);
         playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        Runnable render = () -> {
+        Runnable[] render = new Runnable[1];
+        render[0] = () -> {
             list.removeAllViews();
             count.setText(queue.size() + (queue.size() == 1 ? " faixa na fila" : " faixas na fila"));
             if (queue.isEmpty()) {
@@ -4721,7 +4723,7 @@ public class FloatingPlayerService extends Service {
                         queue.clear(); queue.addAll(previous.isEmpty() ? musicUris : previous);
                         setMusicStatus("Não foi possível salvar a nova ordem da fila.");
                     } else persistPlaybackSession();
-                    render.run();
+                    render[0].run();
                 });
                 play.setOnClickListener(v -> {
                     int index = musicUris.indexOf(uri);
@@ -4740,7 +4742,7 @@ public class FloatingPlayerService extends Service {
                         queue.clear(); queue.addAll(previous.isEmpty() ? musicUris : previous);
                         setMusicStatus("Não foi possível remover a faixa da fila.");
                     } else persistPlaybackSession();
-                    render.run();
+                    render[0].run();
                 });
                 title.setOnClickListener(v -> play.performClick());
             }
@@ -4771,7 +4773,7 @@ public class FloatingPlayerService extends Service {
                         persistPlaybackSession();
                         setMusicStatus("Fila atualizada.");
                     }
-                    render.run();
+                    render[0].run();
                 }).setNegativeButton("Cancelar", null).show();
         });
         clear.setOnClickListener(v -> {
@@ -4790,10 +4792,10 @@ public class FloatingPlayerService extends Service {
                         persistPlaybackSession();
                         setMusicStatus("Fila limpa. Sua biblioteca foi preservada.");
                     }
-                    render.run();
+                    render[0].run();
                 }).show();
         });
-        render.run();
+        render[0].run();
     }
 
     private void buildTrashModule() {
