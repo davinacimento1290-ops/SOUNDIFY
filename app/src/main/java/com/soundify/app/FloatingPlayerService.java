@@ -112,6 +112,8 @@ public class FloatingPlayerService extends Service {
     private Button homePlaybackButton;
     private TextView nowPlayingTitle;
     private TextView nowPlayingSubtitle;
+    private ImageView nowPlayingCover;
+    private Button nowPlayingFavoriteButton;
     private View nowPlayingGestureSurface;
     private SeekBar musicSeekBar;
     private SeekBar musicVolumeBar;
@@ -814,30 +816,50 @@ public class FloatingPlayerService extends Service {
         LinearLayout nowPlayingCard = new LinearLayout(this);
         nowPlayingCard.setOrientation(LinearLayout.HORIZONTAL);
         nowPlayingCard.setGravity(Gravity.CENTER_VERTICAL);
-        nowPlayingCard.setPadding(dp(12), dp(8), dp(12), dp(8));
-        nowPlayingCard.setBackground(background(Color.rgb(26, 19, 24), Color.rgb(93, 43, 55), 16));
-        nowPlayingCard.setElevation(dp(3));
-        LinearLayout.LayoutParams nowPlayingParams = new LinearLayout.LayoutParams(-1, dp(72));
-        nowPlayingParams.topMargin = dp(8);
-        nowPlayingParams.bottomMargin = dp(4);
+        nowPlayingCard.setPadding(dp(11), dp(10), dp(10), dp(10));
+        nowPlayingCard.setBackground(background(Color.rgb(34, 18, 25), Color.rgb(116, 47, 66), 18));
+        nowPlayingCard.setElevation(dp(2));
+        LinearLayout.LayoutParams nowPlayingParams = new LinearLayout.LayoutParams(-1, dp(132));
+        nowPlayingParams.topMargin = dp(9);
+        nowPlayingParams.bottomMargin = dp(5);
         playerLibraryScreen.addView(nowPlayingCard, nowPlayingParams);
-        TextView nowPlayingGlyph = text("♫", 27, Color.rgb(255, 77, 98), true);
-        nowPlayingGlyph.setGravity(Gravity.CENTER);
-        nowPlayingGlyph.setBackground(background(Color.rgb(45, 36, 22), Color.rgb(119, 91, 42), 12));
-        nowPlayingCard.addView(nowPlayingGlyph, new LinearLayout.LayoutParams(dp(52), dp(52)));
+
+        nowPlayingCover = new ImageView(this);
+        nowPlayingCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        nowPlayingCover.setBackground(background(Color.rgb(55, 24, 36), Color.rgb(151, 57, 80), 14));
+        if (Build.VERSION.SDK_INT >= 21) nowPlayingCover.setClipToOutline(true);
+        nowPlayingCover.setContentDescription("Capa da música atual");
+        LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(dp(108), dp(108));
+        coverParams.rightMargin = dp(12);
+        nowPlayingCard.addView(nowPlayingCover, coverParams);
+
         LinearLayout nowPlayingText = new LinearLayout(this);
         nowPlayingText.setOrientation(LinearLayout.VERTICAL);
         nowPlayingText.setGravity(Gravity.CENTER_VERTICAL);
-        nowPlayingText.setPadding(dp(11), 0, 0, 0);
-        nowPlayingTitle = text("Nenhuma faixa selecionada", 13, Color.WHITE, true);
-        nowPlayingTitle.setMaxLines(1);
-        nowPlayingSubtitle = text("Deslize para trocar • Toque duas vezes para reproduzir", 10,
-            Color.rgb(184, 170, 132), false);
-        nowPlayingSubtitle.setMaxLines(2);
-        nowPlayingText.addView(nowPlayingTitle, new LinearLayout.LayoutParams(-1, dp(25)));
-        nowPlayingText.addView(nowPlayingSubtitle, new LinearLayout.LayoutParams(-1, dp(30)));
         nowPlayingCard.addView(nowPlayingText, new LinearLayout.LayoutParams(0, -1, 1));
+        TextView nowPlayingEyebrow = text("TOCANDO AGORA", 9, Color.rgb(255, 129, 148), true);
+        nowPlayingText.addView(nowPlayingEyebrow, new LinearLayout.LayoutParams(-1, dp(18)));
+
+        LinearLayout nowPlayingTitleRow = new LinearLayout(this);
+        nowPlayingTitleRow.setGravity(Gravity.CENTER_VERTICAL);
+        nowPlayingText.addView(nowPlayingTitleRow, new LinearLayout.LayoutParams(-1, dp(35)));
+        nowPlayingTitle = text("Nenhuma faixa selecionada", 14, Color.WHITE, true);
+        nowPlayingTitle.setMaxLines(2);
+        nowPlayingTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nowPlayingTitleRow.addView(nowPlayingTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        nowPlayingFavoriteButton = button("♡");
+        nowPlayingFavoriteButton.setMinWidth(dp(36));
+        nowPlayingFavoriteButton.setPadding(0, 0, 0, 0);
+        nowPlayingTitleRow.addView(nowPlayingFavoriteButton, new LinearLayout.LayoutParams(dp(36), dp(34)));
+        nowPlayingFavoriteButton.setOnClickListener(v -> toggleCurrentTrackFavorite());
+
+        nowPlayingSubtitle = text("Escolha uma música da biblioteca para começar", 10,
+            Color.rgb(205, 170, 181), false);
+        nowPlayingSubtitle.setMaxLines(2);
+        nowPlayingSubtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nowPlayingText.addView(nowPlayingSubtitle, new LinearLayout.LayoutParams(-1, dp(38)));
         nowPlayingGestureSurface = nowPlayingCard;
+        refreshNowPlayingArtwork();
         playerGestureController = new PlayerGestureController(this, new PlayerGestureController.Actions() {
             @Override public void previous() { playPreviousMusic(); }
             @Override public void next() { playNextMusic(); }
@@ -3822,15 +3844,87 @@ public class FloatingPlayerService extends Service {
                 nowPlayingTitle.setText(trackTitle(uri));
                 String artist = metadata.optString("artist", "").trim();
                 String album = metadata.optString("album", "").trim();
+                String state = musicPlayer != null && musicPlayer.isPlaying() ? "Tocando" : "Pausado";
                 nowPlayingSubtitle.setText((artist.isEmpty() ? "Artista desconhecido" : artist)
-                    + (album.isEmpty() ? "" : "  •  " + album)
-                    + (musicPlayer != null && musicPlayer.isPlaying() ? "  •  Tocando" : "  •  Pausado"));
+                    + (album.isEmpty() ? "" : "  ·  " + album) + "  ·  " + state);
+                if (nowPlayingFavoriteButton != null) {
+                    nowPlayingFavoriteButton.setText(favoriteMusicUris.contains(uri) ? "♥" : "♡");
+                    nowPlayingFavoriteButton.setTextColor(favoriteMusicUris.contains(uri)
+                        ? Color.rgb(255, 105, 130) : Color.WHITE);
+                }
             } else {
                 nowPlayingTitle.setText("Nenhuma faixa selecionada");
-                nowPlayingSubtitle.setText("Deslize para trocar • Toque duas vezes para reproduzir");
+                nowPlayingSubtitle.setText("Escolha uma música da biblioteca para começar");
+                if (nowPlayingFavoriteButton != null) nowPlayingFavoriteButton.setText("♡");
             }
+            refreshNowPlayingArtwork();
         }
         if (panelOpen && playerContent != null && playerContent.getVisibility() == View.VISIBLE) renderMusicPlaylist();
+    }
+
+    private void refreshNowPlayingArtwork() {
+        if (nowPlayingCover == null) return;
+        nowPlayingCover.setImageDrawable(null);
+        if (currentMusicIndex < 0 || currentMusicIndex >= musicUris.size()) {
+            nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+            nowPlayingCover.setBackground(background(Color.rgb(55, 24, 36),
+                Color.rgb(151, 57, 80), 14));
+            return;
+        }
+        String path = metadataFor(musicUris.get(currentMusicIndex)).optString("coverPath", "");
+        if (path.isEmpty()) {
+            nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+            nowPlayingCover.setBackground(background(Color.rgb(55, 24, 36),
+                Color.rgb(151, 57, 80), 14));
+            return;
+        }
+        File coverFile = new File(path);
+        if (!coverFile.isFile()) {
+            nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+            return;
+        }
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+                return;
+            }
+            int target = Math.max(1, dp(216));
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= target
+                    && bounds.outHeight / (sample * 2) >= target) sample *= 2;
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            options.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+            android.graphics.Bitmap bitmap = BitmapFactory.decodeFile(path, options);
+            if (bitmap != null) nowPlayingCover.setImageBitmap(bitmap);
+            else nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+        } catch (RuntimeException error) {
+            android.util.Log.w("SOUNDIFY_PLAYER", "Não foi possível carregar a capa da faixa atual", error);
+            nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+        }
+    }
+
+    private void toggleCurrentTrackFavorite() {
+        if (currentMusicIndex < 0 || currentMusicIndex >= musicUris.size()) {
+            setMusicStatus("Reproduza ou selecione uma música antes de favoritar.");
+            return;
+        }
+        String uri = musicUris.get(currentMusicIndex);
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+        if (favoriteMusicUris.contains(uri)) favoriteMusicUris.remove(uri);
+        else favoriteMusicUris.add(uri);
+        if (!persistMusicCollections()) {
+            snapshot.restore();
+            setMusicStatus("Não foi possível salvar o favorito. A lista anterior foi mantida.");
+            updateMusicControls(null);
+            return;
+        }
+        updateMusicControls(null);
+        setMusicStatus(favoriteMusicUris.contains(uri)
+            ? "Música adicionada aos favoritos." : "Música removida dos favoritos.");
     }
 
     private void playMusic(int index) {
@@ -5585,7 +5679,8 @@ public class FloatingPlayerService extends Service {
         playlistContainer = null; musicStatus = null; musicPlayButton = null; musicSearchInput = null;
         lyricsDisplay = null; lyricsScroll = null;
         musicSeekBar = null; musicVolumeBar = null; playbackTimeText = null; userSeeking = false;
-        nowPlayingTitle = null; nowPlayingSubtitle = null; nowPlayingGestureSurface = null;
+        nowPlayingTitle = null; nowPlayingSubtitle = null; nowPlayingCover = null;
+        nowPlayingFavoriteButton = null; nowPlayingGestureSurface = null;
         playerGestureController = null;
         handler.removeCallbacks(playbackProgressTask);
     }
