@@ -4531,17 +4531,23 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaybackQueueDialog() {
-        if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+        ArrayList<String> sourceQueue = playbackQueue.isEmpty()
+            ? new ArrayList<>(musicUris) : new ArrayList<>(playbackQueue);
         ArrayList<String> queue = new ArrayList<>();
-        for (String uri : playbackQueue) {
-            if (musicUris.contains(uri) && !queue.contains(uri)) queue.add(uri);
+        for (String uri : sourceQueue) {
+            if (uri != null && musicUris.contains(uri) && !queue.contains(uri)) queue.add(uri);
         }
-        if (queue.isEmpty()) {
-            queue.addAll(musicUris);
+        if (queue.isEmpty() && !musicUris.isEmpty()) queue.addAll(musicUris);
+        if (!snapshot.queue.equals(queue)) {
+            playbackQueue.clear();
+            playbackQueue.addAll(queue);
+            if (!persistMusicPlaylist()) {
+                snapshot.restore();
+                setMusicStatus("Não foi possível atualizar a fila. A ordem anterior foi preservada.");
+                return;
+            }
         }
-        if (queue.isEmpty()) queue.addAll(musicUris);
-        playbackQueue.clear();
-        playbackQueue.addAll(queue);
         if (queue.isEmpty()) {
             AlertDialog emptyDialog = new AlertDialog.Builder(this)
                 .setTitle("Fila de reprodução")
