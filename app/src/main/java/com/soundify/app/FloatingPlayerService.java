@@ -2663,9 +2663,10 @@ public class FloatingPlayerService extends Service {
                 cover.setBackgroundColor(Color.rgb(31, 28, 21));
             }
             item.addView(cover, coverParams);
-            TextView itemText = text(label + (subtitle.isEmpty() ? "" : "\\n" + subtitle), 12, index == currentMusicIndex ? Color.rgb(255, 111, 130) : Color.WHITE, index == currentMusicIndex);
+            TextView itemText = text(label + (subtitle.isEmpty() ? "" : "\n" + subtitle), 12, index == currentMusicIndex ? Color.rgb(255, 111, 130) : Color.WHITE, index == currentMusicIndex);
             itemText.setGravity(Gravity.CENTER_VERTICAL);
-            itemText.setMaxLines(2);\n            itemText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            itemText.setMaxLines(2);
+            itemText.setEllipsize(android.text.TextUtils.TruncateAt.END);
             item.addView(itemText, new LinearLayout.LayoutParams(0, -1, 1));
             LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, dp(66));
             itemParams.bottomMargin = dp(6);
