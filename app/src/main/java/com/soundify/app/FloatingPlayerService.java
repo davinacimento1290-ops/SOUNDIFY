@@ -1059,78 +1059,63 @@ public class FloatingPlayerService extends Service {
     }
 
     private void addPlayerModuleRow(LinearLayout parent, String[] icons, String[] labels, String[] modules) {
-        float density = getResources().getDisplayMetrics().density;
-        float screenWidthDp = getResources().getDisplayMetrics().widthPixels / density;
-        float contentWidthDp = screenWidthDp - 48f;
-        int columns = contentWidthDp < 290f ? 1 : contentWidthDp < 500f ? 2 : 3;
-        for (int start = 0; start < labels.length; start += columns) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1,
-                dp(columns == 1 ? 76 : 100));
-            rowParams.topMargin = dp(7);
-            parent.addView(row, rowParams);
-            int end = Math.min(labels.length, start + columns);
-            for (int i = start; i < end; i++) {
-                final String module = modules[i];
-                final String label = labels[i];
-                LinearLayout tile = new LinearLayout(this);
-                tile.setOrientation(columns == 1 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-                tile.setGravity(Gravity.CENTER_VERTICAL);
-                tile.setPadding(dp(10), dp(8), dp(9), dp(8));
-                GradientDrawable tileSurface = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{Color.rgb(43, 23, 31), Color.rgb(17, 17, 20)});
-                tileSurface.setCornerRadius(dp(16));
-                tileSurface.setStroke(dp(1), Color.rgb(82, 43, 55));
-                tile.setBackground(tileSurface);
-                tile.setClickable(true);
-                tile.setFocusable(true);
-                if (Build.VERSION.SDK_INT >= 21) tile.setStateListAnimator(null);
+        for (int i = 0; i < labels.length; i++) {
+            final String module = modules[i];
+            final String label = labels[i];
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.HORIZONTAL);
+            tile.setGravity(Gravity.CENTER_VERTICAL);
+            tile.setPadding(dp(11), dp(8), dp(10), dp(8));
+            GradientDrawable tileSurface = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(35, 22, 28), Color.rgb(17, 17, 20)});
+            tileSurface.setCornerRadius(dp(15));
+            tileSurface.setStroke(dp(1), Color.rgb(65, 39, 47));
+            tile.setBackground(tileSurface);
+            tile.setClickable(true);
+            tile.setFocusable(true);
+            if (Build.VERSION.SDK_INT >= 21) tile.setStateListAnimator(null);
 
-                LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, -1, 1);
-                tileParams.setMargins(dp(3), 0, dp(3), 0);
-                row.addView(tile, tileParams);
+            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(-1, dp(64));
+            tileParams.setMargins(dp(1), dp(4), dp(1), dp(4));
+            parent.addView(tile, tileParams);
 
-                LinearLayout iconHolder = new LinearLayout(this);
-                iconHolder.setGravity(Gravity.CENTER);
-                GradientDrawable iconSurface = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{Color.rgb(105, 32, 52), Color.rgb(43, 20, 29)});
-                iconSurface.setCornerRadius(dp(12));
-                iconSurface.setStroke(dp(1), Color.rgb(130, 51, 70));
-                iconHolder.setBackground(iconSurface);
-                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(40), dp(40));
-                if (columns == 1) iconParams.rightMargin = dp(11);
-                tile.addView(iconHolder, iconParams);
+            LinearLayout iconHolder = new LinearLayout(this);
+            iconHolder.setGravity(Gravity.CENTER);
+            GradientDrawable iconSurface = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(91, 31, 48), Color.rgb(40, 20, 28)});
+            iconSurface.setCornerRadius(dp(13));
+            iconSurface.setStroke(dp(1), Color.rgb(112, 49, 65));
+            iconHolder.setBackground(iconSurface);
+            tile.addView(iconHolder, new LinearLayout.LayoutParams(dp(43), dp(43)));
 
-                TextView icon = text(icons[i], 21, Color.rgb(255, 121, 140), true);
-                icon.setGravity(Gravity.CENTER);
-                iconHolder.addView(icon, new LinearLayout.LayoutParams(-1, -1));
+            TextView icon = text(icons[i], 21, Color.rgb(255, 133, 151), true);
+            icon.setGravity(Gravity.CENTER);
+            iconHolder.addView(icon, new LinearLayout.LayoutParams(-1, -1));
 
-                LinearLayout copy = new LinearLayout(this);
-                copy.setOrientation(LinearLayout.VERTICAL);
-                copy.setGravity(Gravity.CENTER_VERTICAL);
-                tile.addView(copy, new LinearLayout.LayoutParams(columns == 1 ? 0 : -1, -2,
-                    columns == 1 ? 1 : 0));
+            LinearLayout copy = new LinearLayout(this);
+            copy.setOrientation(LinearLayout.VERTICAL);
+            copy.setGravity(Gravity.CENTER_VERTICAL);
+            copy.setPadding(dp(12), 0, dp(5), 0);
+            tile.addView(copy, new LinearLayout.LayoutParams(0, -1, 1));
 
-                TextView title = text(label, columns == 1 ? 12 : 10, Color.WHITE, true);
-                title.setMaxLines(1);
-                title.setSingleLine(true);
-                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                copy.addView(title, new LinearLayout.LayoutParams(-1, dp(22)));
+            TextView title = text(label, 12, Color.WHITE, true);
+            title.setMaxLines(1);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(title, new LinearLayout.LayoutParams(-1, dp(21)));
 
-                TextView hint = text(playerModuleHint(module), 9, Color.rgb(174, 151, 159), false);
-                hint.setMaxLines(1);
-                hint.setSingleLine(true);
-                hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                copy.addView(hint, new LinearLayout.LayoutParams(-1, dp(17)));
-                tile.setOnClickListener(v -> openPlayerModule(module, label));
-            }
-            for (int i = end - start; i < columns; i++) {
-                View spacer = new View(this);
-                row.addView(spacer, new LinearLayout.LayoutParams(0, -1, 1));
-            }
+            TextView hint = text(playerModuleHint(module), 9, Color.rgb(174, 151, 159), false);
+            hint.setMaxLines(1);
+            hint.setSingleLine(true);
+            hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(hint, new LinearLayout.LayoutParams(-1, dp(17)));
+
+            TextView arrow = text("›", 23, Color.rgb(183, 123, 136), false);
+            arrow.setGravity(Gravity.CENTER);
+            tile.addView(arrow, new LinearLayout.LayoutParams(dp(22), dp(42)));
+            tile.setOnClickListener(v -> openPlayerModule(module, label));
         }
     }
 
