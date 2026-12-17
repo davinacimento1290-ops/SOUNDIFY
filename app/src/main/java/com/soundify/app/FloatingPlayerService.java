@@ -1315,6 +1315,7 @@ public class FloatingPlayerService extends Service {
                 File ready = target;
                 handler.post(() -> {
                     try {
+                        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                         String uri = Uri.fromFile(ready).toString();
                         int index = musicUris.indexOf(uri);
                         if (index < 0) {
@@ -1331,10 +1332,7 @@ public class FloatingPlayerService extends Service {
                         playbackQueue.clear();
                         playbackQueue.add(uri);
                         if (!persistMusicPlaylist()) {
-                            if (index == musicUris.size() - 1 && uri.equals(musicUris.get(index))) musicUris.remove(index);
-                            musicMetadata.remove(uri);
-                            playbackQueue.clear();
-                            playbackQueue.addAll(previousQueue);
+                            snapshot.restore();
                             setMusicStatus("A faixa GLOBAL foi baixada, mas não foi possível registrá-la na biblioteca.");
                             return;
                         }
@@ -1812,6 +1810,7 @@ public class FloatingPlayerService extends Service {
             if (serviceDestroyed) return;
             handler.post(() -> {
                 if (serviceDestroyed) return;
+                MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                 int restored = 0;
                 for (String uri : recovered.keySet()) {
                     if (!musicUris.contains(uri)) {
@@ -1822,12 +1821,7 @@ public class FloatingPlayerService extends Service {
                 }
                 if (restored > 0) {
                     if (!persistMusicPlaylist()) {
-                        for (String uri : recovered.keySet()) {
-                            if (musicUris.contains(uri)) {
-                                musicUris.remove(uri);
-                                musicMetadata.remove(uri);
-                            }
-                        }
+                        snapshot.restore();
                         setMusicStatus("Arquivos recuperados encontrados, mas o índice não pôde ser salvo. Eles serão verificados novamente.");
                         return;
                     }
@@ -1903,6 +1897,7 @@ public class FloatingPlayerService extends Service {
             if (serviceDestroyed) return;
             handler.post(() -> {
                 lyricsScanRunning = false;
+                MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                 java.util.Iterator<String> checkedKeys = checkedUpdates.keys();
                 while (checkedKeys.hasNext()) {
                     String key = checkedKeys.next();
@@ -3373,8 +3368,13 @@ public class FloatingPlayerService extends Service {
                 setMusicStatus("A busca automática já está em andamento.");
                 return;
             }
+            MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
             for (String uri : new ArrayList<>(musicUris)) lyricLookupChecked.remove(uri);
-            persistMusicPlaylist();
+            if (!persistMusicPlaylist()) {
+                snapshot.restore();
+                setMusicStatus("Não foi possível preparar a busca. As configurações anteriores foram mantidas.");
+                return;
+            }
             scanExistingTracksForEmbeddedLyrics();
             setMusicStatus("Busca automática iniciada. O catálogo pode não ter todas as músicas.");
         });
@@ -4139,8 +4139,14 @@ public class FloatingPlayerService extends Service {
                     String oldPath = metadata.optString("coverPath", "");
                     try {
                         metadata.put("coverPath", savedTarget.getAbsolutePath());
+                        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                         musicMetadata.put(trackUri, metadata);
-                        persistMusicPlaylist();
+                        if (!persistMusicPlaylist()) {
+                            snapshot.restore();
+                            savedTarget.delete();
+                            setMusicStatus("Não foi possível salvar a capa. A capa anterior foi mantida.");
+                            return;
+                        }
                         renderMusicPlaylist();
                         if (!oldPath.isEmpty() && !oldPath.equals(savedTarget.getAbsolutePath())) {
                             File old = new File(oldPath);
@@ -4161,6 +4167,7 @@ public class FloatingPlayerService extends Service {
 
     private void recordTrackHistory(String uri) {
         if (uri == null || uri.isEmpty()) return;
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
         if (!playbackHistory.isEmpty()
                 && uri.equals(playbackHistory.get(playbackHistory.size() - 1).optString("uri", ""))) {
             JSONObject last = playbackHistory.get(playbackHistory.size() - 1);
@@ -4175,7 +4182,10 @@ public class FloatingPlayerService extends Service {
             } catch (Exception ignored) { }
         }
         while (playbackHistory.size() > 100) playbackHistory.remove(0);
-        persistMusicPlaylist();
+        if (!persistMusicPlaylist()) {
+            snapshot.restore();
+            android.util.Log.w("SOUNDIFY_HISTORY", "Histórico não persistido; estado anterior restaurado.");
+        }
     }
 
 
