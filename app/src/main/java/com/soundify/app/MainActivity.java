@@ -21,11 +21,11 @@ import android.widget.Toast;
 public final class MainActivity extends Activity {
     private static final int REQUEST_OVERLAY = 7101;
     private static final int REQUEST_TERMS = 7102;
-    private static final int GOLD = 0xFFD6B15C;
-    private static final int CHAMPAGNE = 0xFFF0D99B;
+    private static final int GOLD = 0xFFFF596F;
+    private static final int CHAMPAGNE = 0xFFFFB5BF;
     private static final int BG = 0xFF090A0C;
     private static final int SURFACE = 0xFF151619;
-    private static final int SURFACE_2 = 0xFF1D1D1B;
+    private static final int SURFACE_2 = 0xFF21171C;
     private static final int MUTED = 0xFFAAA69B;
     private TextView permissionStatus;
     private TextView activateButton;
@@ -79,12 +79,12 @@ public final class MainActivity extends Activity {
         header.addView(account, new LinearLayout.LayoutParams(-2, dp(38)));
         root.addView(header);
 
-        TextView eyebrow = text("SUA CENTRAL DE MÚSICA", 10, 0xFFFF687A, true);
+        TextView eyebrow = text("SOUNDIFY  /  MUSIC SPACE", 9, 0xFFFF7889, true);
         LinearLayout.LayoutParams eyebrowParams = wrap();
         eyebrowParams.topMargin = dp(28);
         root.addView(eyebrow, eyebrowParams);
 
-        TextView headline = text("Tudo no seu ritmo.", 30, Color.WHITE, true);
+        TextView headline = text("Sua música. Seu espaço.", 27, Color.WHITE, true);
         LinearLayout.LayoutParams headlineParams = wrap();
         headlineParams.topMargin = dp(7);
         root.addView(headline, headlineParams);
@@ -99,7 +99,7 @@ public final class MainActivity extends Activity {
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setPadding(dp(17), dp(16), dp(17), dp(16));
-        hero.setBackground(gradient(new int[]{0xFF391720, 0xFF191217}, 19, 0xFF71303E));
+        hero.setBackground(gradient(new int[]{0xFF451923, 0xFF1B1217}, 20, 0xFF873849));
         LinearLayout.LayoutParams heroParams = wrap();
         heroParams.topMargin = dp(20);
         root.addView(hero, heroParams);
@@ -319,10 +319,10 @@ public final class MainActivity extends Activity {
             card.setOrientation(LinearLayout.VERTICAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
             card.setPadding(dp(14), dp(13), dp(12), dp(12));
-            card.setBackground(shape(SURFACE, 0xFF30302D, 17, 1));
+            card.setBackground(gradient(new int[]{0xFF21191E, 0xFF141316}, 17, 0xFF59313D));
             card.setClickable(true);
             card.setFocusable(true);
-            TextView icon = text(icons[i], 22, GOLD, true);
+            TextView icon = text(icons[i], 22, GOLD, true);\n            if (Build.VERSION.SDK_INT >= 21) card.setStateListAnimator(null);
             icon.setGravity(Gravity.CENTER);
             icon.setBackground(shape(0xFF2A2418, 0xFF57472A, 12, 1));
             card.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(40)));
