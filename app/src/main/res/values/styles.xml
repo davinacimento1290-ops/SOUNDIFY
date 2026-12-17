@@ -9,7 +9,7 @@
         <item name="android:buttonStyle">@style/SoundifyButton</item>
     </style>
     <style name="SoundifyButton" parent="@android:style/Widget.Material.Button">
-        <item name="android:background">#FF596F</item>
+        <item name="android:background">@drawable/bg_button_gold</item>
         <item name="android:textColor">#FFFFFF</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textAllCaps">false</item>
