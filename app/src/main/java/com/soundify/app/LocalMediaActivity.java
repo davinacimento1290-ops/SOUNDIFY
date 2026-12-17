@@ -89,7 +89,7 @@ public final class LocalMediaActivity extends Activity {
         root.setPadding(dp(16), dp(18), dp(16), dp(12));
         root.setBackgroundColor(Color.rgb(9, 10, 12));
 
-        TextView title = text("BIBLIOTECA LOCAL", 22, 0xFFD6B15C, true);
+        TextView title = text("BIBLIOTECA LOCAL", 22, 0xFFFF7186, true);
         root.addView(title, matchWrap());
         TextView description = text("Reproduza arquivos MP3 e MP4 diretamente do armazenamento escolhido. Nenhum arquivo é enviado ao servidor.", 13, 0xFFAAA69B, false);
         root.addView(description, matchWrapWithMargins(0, dp(6), 0, dp(12)));
@@ -99,12 +99,15 @@ public final class LocalMediaActivity extends Activity {
         choose.setOnClickListener(v -> chooseFolder());
         root.addView(choose, matchWrapWithMargins(0, 0, 0, dp(10)));
 
-        status = text("Selecione a pasta que contém suas músicas e vídeos.", 13, 0xFFF0D99B, false);
+        status = text("Selecione a pasta que contém suas músicas e vídeos.", 13, 0xFFFFB4BF, false);
         root.addView(status, matchWrapWithMargins(0, 0, 0, dp(8)));
 
         videoSurface = new SurfaceView(this);
         videoSurface.setBackgroundColor(Color.BLACK);
-        root.addView(videoSurface, new LinearLayout.LayoutParams(-1, dp(210)));
+        float screenHeightDp = getResources().getDisplayMetrics().heightPixels
+            / getResources().getDisplayMetrics().density;
+        int previewHeight = screenHeightDp < 430f ? dp(118) : dp(210);
+        root.addView(videoSurface, new LinearLayout.LayoutParams(-1, previewHeight));
 
         nowPlaying = text("Nenhuma mídia selecionada.", 14, Color.WHITE, true);
         root.addView(nowPlaying, matchWrapWithMargins(0, dp(10), 0, dp(4)));
