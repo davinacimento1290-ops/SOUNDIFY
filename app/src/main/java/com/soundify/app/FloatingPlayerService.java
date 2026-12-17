@@ -1909,7 +1909,13 @@ public class FloatingPlayerService extends Service {
                     }
 
                     if (previousUri != null) {
+                        int previousIndex = musicUris.indexOf(previousUri);
                         musicUris.remove(previousUri);
+                        musicTrashUris.add(uri);
+                        if (previousIndex >= 0) {
+                            if (currentMusicIndex == previousIndex) currentMusicIndex = -1;
+                            else if (currentMusicIndex > previousIndex) currentMusicIndex--;
+                        }
                         if (favoriteMusicUris.remove(previousUri)) favoriteMusicUris.add(uri);
                         for (ArrayList<String> tracks : musicPlaylists.values()) {
                             for (int i = 0; i < tracks.size(); i++) {
@@ -1928,7 +1934,6 @@ public class FloatingPlayerService extends Service {
                                 try { historyEntry.put("uri", uri); } catch (Exception ignored) { }
                             }
                         }
-                        if (currentMusicIndex >= musicUris.size()) currentMusicIndex = -1;
                     } else {
                         musicTrashUris.add(uri);
                         musicMetadata.put(uri, recovered.get(uri));
