@@ -3,8 +3,6 @@ package com.soundify.app;
 // SOUNDIFY music player: floating tab and background audio playback.
 
 import android.app.AlertDialog;
-import android.animation.ValueAnimator;
-import android.view.animation.DecelerateInterpolator;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -42,7 +40,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Build;
@@ -102,6 +99,7 @@ public class FloatingPlayerService extends Service {
     private TextView bubble;
     private View panel;
     private WindowManager.LayoutParams bubbleParams;
+    private boolean bubbleAttached = false;
     private ProgressBar progressBar;
     private LinearLayout playerContent;
     private LinearLayout playerHome;
@@ -109,8 +107,14 @@ public class FloatingPlayerService extends Service {
     private LinearLayout playerModuleScreen;
     private LinearLayout playlistContainer;
     private TextView musicStatus;
+    private TextView homePlaybackTitle;
+    private TextView homePlaybackSubtitle;
+    private Button homePlaybackButton;
     private TextView nowPlayingTitle;
     private TextView nowPlayingSubtitle;
+    private ImageView nowPlayingCover;
+    private Button nowPlayingFavoriteButton;
+    private String nowPlayingCoverKey = "";
     private View nowPlayingGestureSurface;
     private SeekBar musicSeekBar;
     private SeekBar musicVolumeBar;
@@ -136,15 +140,9 @@ public class FloatingPlayerService extends Service {
     private TextView lyricsDisplay;
     private TextView lyricsTrackLabel;
     private TextView lyricsTimingLabel;
-    private Button lyricsOriginalTab;
-    private Button lyricsPortugueseTab;
-    private Button lyricsEnglishTab;
     private int lastLyricsSecond = -1;
     private ScrollView lyricsScroll;
     private final HashMap<String, String> trackLyrics = new HashMap<>();
-    private final HashMap<String, String> translatedLyricsCache = new HashMap<>();
-    private final HashSet<String> lyricTranslationsInFlight = new HashSet<>();
-    private String lyricsLanguageMode = "original";
     private final LyricsRepository lyricsRepository = new LyricsRepository();
     private final JSONObject lyricLookupChecked = new JSONObject();
     private boolean lyricsScanRunning = false;
@@ -165,6 +163,20 @@ public class FloatingPlayerService extends Service {
     private int currentMusicIndex = -1;
     private final ArrayList<JSONObject> playbackHistory = new ArrayList<>();
     private long sleepTimerDeadline = 0L;
+    private long chronometerElapsedMs = 0L;
+    private long chronometerStartedAt = 0L;
+    private boolean chronometerRunning = false;
+    private TextView chronometerDisplay;
+    private TextView chronometerStatus;
+    private Button chronometerToggleButton;
+    private final Runnable chronometerTicker = new Runnable() {
+        @Override public void run() {
+            if (!chronometerRunning) return;
+            long elapsed = currentChronometerElapsed();
+            if (chronometerDisplay != null) chronometerDisplay.setText(formatChronometerTime(elapsed));
+            handler.postDelayed(this, 100L);
+        }
+    };
     private long pendingResumePosition = 0L;
     private boolean resumeAfterPrepare = true;
     private boolean visualizerPermissionGranted = false;
@@ -180,6 +192,70 @@ public class FloatingPlayerService extends Service {
     private final ExecutorService lyricsExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService journalExecutor = Executors.newSingleThreadExecutor();
     private volatile boolean serviceDestroyed = false;
+    /** In-memory rollback point for collection mutations that must survive persistence errors. */
+    private final class MusicCollectionSnapshot {
+        final ArrayList<String> library = new ArrayList<>(musicUris);
+        final ArrayList<String> trash = new ArrayList<>(musicTrashUris);
+        final ArrayList<String> queue = new ArrayList<>(playbackQueue);
+        final LinkedHashSet<String> favorites = new LinkedHashSet<>(favoriteMusicUris);
+        final HashMap<String, String> lyrics = new HashMap<>(trackLyrics);
+        final HashMap<String, JSONObject> metadata = new HashMap<>();
+        final HashMap<String, ArrayList<String>> playlists = new HashMap<>();
+        final ArrayList<JSONObject> history = new ArrayList<>();
+        final JSONObject lookupChecks;
+        final int selectedIndex = currentMusicIndex;
+        final boolean shuffle = shuffleEnabled;
+        final int repeat = repeatMode;
+        final String sortMode = musicSortMode;
+
+        MusicCollectionSnapshot() {
+            for (String key : musicMetadata.keySet()) {
+                JSONObject value = musicMetadata.get(key);
+                if (value != null) {
+                    try { metadata.put(key, new JSONObject(value.toString())); }
+                    catch (Exception ignored) { metadata.put(key, value); }
+                }
+            }
+            for (String key : musicPlaylists.keySet()) {
+                ArrayList<String> value = musicPlaylists.get(key);
+                playlists.put(key, value == null ? new ArrayList<>() : new ArrayList<>(value));
+            }
+            for (JSONObject entry : playbackHistory) {
+                try { history.add(new JSONObject(entry.toString())); }
+                catch (Exception ignored) { history.add(entry); }
+            }
+            JSONObject checks;
+            try { checks = new JSONObject(lyricLookupChecked.toString()); }
+            catch (Exception ignored) { checks = new JSONObject(); }
+            lookupChecks = checks;
+        }
+
+        void restore() {
+            musicUris.clear(); musicUris.addAll(library);
+            musicTrashUris.clear(); musicTrashUris.addAll(trash);
+            playbackQueue.clear(); playbackQueue.addAll(queue);
+            favoriteMusicUris.clear(); favoriteMusicUris.addAll(favorites);
+            trackLyrics.clear(); trackLyrics.putAll(lyrics);
+            musicMetadata.clear(); musicMetadata.putAll(metadata);
+            musicPlaylists.clear();
+            for (String key : playlists.keySet()) musicPlaylists.put(key, new ArrayList<>(playlists.get(key)));
+            playbackHistory.clear(); playbackHistory.addAll(history);
+            ArrayList<String> keys = new ArrayList<>();
+            java.util.Iterator<String> iterator = lyricLookupChecked.keys();
+            while (iterator.hasNext()) keys.add(iterator.next());
+            for (String key : keys) lyricLookupChecked.remove(key);
+            java.util.Iterator<String> saved = lookupChecks.keys();
+            while (saved.hasNext()) {
+                String key = saved.next();
+                try { lyricLookupChecked.put(key, lookupChecks.opt(key)); } catch (Exception ignored) { }
+            }
+            currentMusicIndex = selectedIndex;
+            shuffleEnabled = shuffle;
+            repeatMode = repeat;
+            musicSortMode = sortMode;
+        }
+    }
+
     private final Runnable crossfadeMonitor = new Runnable() {
         @Override public void run() {
             if (musicPlayer == null || !musicPlayer.isPlaying()) return;
@@ -458,27 +534,30 @@ public class FloatingPlayerService extends Service {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
-        b.setTextSize(13);
-        b.setTextColor(Color.WHITE);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(55, 145, 205)),
-            background(Color.rgb(22, 48, 78), Color.rgb(53, 115, 157), 12), null));
+        b.setTextSize(12);
+        b.setTextColor(Color.rgb(250, 238, 240));
+        b.setMinHeight(dp(42));
+        b.setPadding(dp(10), dp(4), dp(10), dp(4));
+        b.setBackground(background(Color.rgb(31, 22, 27), Color.rgb(91, 48, 60), 14));
+        if (Build.VERSION.SDK_INT >= 21) b.setStateListAnimator(null);
+        b.setIncludeFontPadding(false);
         return b;
     }
 
     private void showBubble() {
         if (bubble != null || !android.provider.Settings.canDrawOverlays(this)) return;
         bubble = new TextView(this);
-        bubble.setText("M");
-        bubble.setTextColor(Color.rgb(103, 232, 249));
+        bubble.setText("♫");
+        bubble.setTextColor(Color.WHITE);
         bubble.setTextSize(21);
         bubble.setGravity(Gravity.CENTER);
         bubble.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         GradientDrawable bg = new GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            new int[]{Color.rgb(22, 49, 83), Color.rgb(25, 17, 55)}
+            new int[]{Color.rgb(66, 20, 33), Color.rgb(16, 10, 14)}
         );
         bg.setShape(GradientDrawable.OVAL);
-        bg.setStroke(dp(2), Color.rgb(72, 205, 255));
+        bg.setStroke(dp(2), Color.rgb(255, 77, 98));
         bubble.setBackground(bg);
         bubble.setElevation(dp(8));
 
@@ -501,53 +580,83 @@ public class FloatingPlayerService extends Service {
             private int startX, startY;
             private float downX, downY;
             private boolean moved;
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                switch (e.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
-                        startX = bubbleParams.x; startY = bubbleParams.y;
-                        downX = e.getRawX(); downY = e.getRawY(); moved = false;
+            private boolean gestureActive;
+
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                if (serviceDestroyed || !bubbleAttached || bubble == null || bubbleParams == null
+                        || windowManager == null || event == null) return true;
+                final int action = event.getActionMasked();
+                try {
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        startX = bubbleParams.x;
+                        startY = bubbleParams.y;
+                        downX = event.getRawX();
+                        downY = event.getRawY();
+                        moved = false;
+                        gestureActive = true;
                         return true;
-                    case MotionEvent.ACTION_MOVE:
-                        int dx = (int)(e.getRawX() - downX), dy = (int)(e.getRawY() - downY);
+                    }
+                    if (!gestureActive) return true;
+                    if (action == MotionEvent.ACTION_MOVE) {
+                        int dx = Math.round(event.getRawX() - downX);
+                        int dy = Math.round(event.getRawY() - downY);
                         if (Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4)) moved = true;
-                        bubbleParams.x = startX + dx; bubbleParams.y = startY + dy;
-                        try { windowManager.updateViewLayout(bubble, bubbleParams); } catch (Exception ignored) { }
+                        if (!moved) return true;
+                        WindowManager.LayoutParams params = bubbleParams;
+                        TextView target = bubble;
+                        if (params == null || target == null || !bubbleAttached) return true;
+                        params.x = startX + dx;
+                        params.y = startY + dy;
+                        windowManager.updateViewLayout(target, params);
                         return true;
-                    case MotionEvent.ACTION_UP:
-                        if (!moved) openPanel();
-                        else snapBubbleToEdge();
+                    }
+                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        boolean wasMoved = moved;
+                        gestureActive = false;
+                        if (wasMoved) snapBubbleToEdge();
+                        else if (action == MotionEvent.ACTION_UP) openPanel();
                         return true;
-                    default: return true;
+                    }
+                    return true;
+                } catch (RuntimeException error) {
+                    gestureActive = false;
+                    android.util.Log.w("SOUNDIFY_OVERLAY",
+                        "Falha isolada durante gesto da bolha flutuante", error);
+                    return true;
                 }
             }
         });
-        try { windowManager.addView(bubble, bubbleParams); }
-        catch (Exception e) { bubble = null; stopSelf(); }
+        try {
+            windowManager.addView(bubble, bubbleParams);
+            bubbleAttached = true;
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_OVERLAY", "Não foi possível anexar a bolha flutuante", error);
+            bubbleAttached = false;
+            bubble = null;
+            bubbleParams = null;
+            stopSelf();
+        }
     }
 
     private void snapBubbleToEdge() {
-        if (bubble == null || bubbleParams == null) return;
-        int screenWidth = getResources().getDisplayMetrics().widthPixels;
-        int screenHeight = getResources().getDisplayMetrics().heightPixels;
-        int targetX = bubbleParams.x + dp(29) < screenWidth / 2 ? dp(8) : screenWidth - dp(66);
-        int targetY = Math.max(dp(24), Math.min(screenHeight - dp(90), bubbleParams.y));
-        int startX = bubbleParams.x;
-        bubbleParams.y = targetY;
-        ValueAnimator animator = ValueAnimator.ofInt(startX, targetX);
-        animator.setDuration(190L);
-        animator.setInterpolator(new DecelerateInterpolator());
-        animator.addUpdateListener(value -> {
-            if (bubble == null || bubbleParams == null) return;
-            bubbleParams.x = (Integer) value.getAnimatedValue();
-            try { windowManager.updateViewLayout(bubble, bubbleParams); } catch (Exception ignored) { }
-        });
-        animator.start();
-        getSharedPreferences("SOUNDIFY_ui", MODE_PRIVATE).edit()
-            .putInt("bubble_x", targetX).putInt("bubble_y", targetY).apply();
-        bubble.animate().scaleX(1.06f).scaleY(1.06f).setDuration(90L)
-            .withEndAction(() -> {
-                if (bubble != null) bubble.animate().scaleX(1f).scaleY(1f).setDuration(110L).start();
-            }).start();
+        TextView target = bubble;
+        WindowManager.LayoutParams params = bubbleParams;
+        if (!bubbleAttached || target == null || params == null || windowManager == null) return;
+        try {
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            int screenHeight = getResources().getDisplayMetrics().heightPixels;
+            int maxX = Math.max(dp(8), screenWidth - dp(66));
+            int maxY = Math.max(dp(24), screenHeight - dp(90));
+            int targetX = params.x + dp(29) < screenWidth / 2 ? dp(8) : maxX;
+            int targetY = Math.max(dp(24), Math.min(maxY, params.y));
+            params.x = targetX;
+            params.y = targetY;
+            windowManager.updateViewLayout(target, params);
+            getSharedPreferences("SOUNDIFY_ui", MODE_PRIVATE).edit()
+                .putInt("bubble_x", targetX).putInt("bubble_y", targetY).apply();
+        } catch (RuntimeException error) {
+            android.util.Log.w("SOUNDIFY_OVERLAY", "Falha ao ajustar a posição da bolha", error);
+        }
     }
 
     private void openPanel() {
@@ -557,12 +666,12 @@ public class FloatingPlayerService extends Service {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(14));
-        card.setBackground(background(Color.rgb(7, 13, 25), Color.rgb(56, 189, 248), 20));
+        card.setBackground(background(Color.rgb(8, 9, 11), Color.rgb(255, 77, 98), 20));
         card.setElevation(dp(16));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView brand = text("SOUNDIFY", 17, Color.rgb(103, 232, 249), true);
+        TextView brand = text("SOUNDIFY", 17, Color.rgb(255, 77, 98), true);
         header.addView(brand, new LinearLayout.LayoutParams(0, dp(42), 1));
 
         Button minimize = button("—");
@@ -582,23 +691,62 @@ public class FloatingPlayerService extends Service {
         // Central de módulos: cada recurso abre sua própria tela dentro do Reprodutor.
         playerHome = new LinearLayout(this);
         playerHome.setOrientation(LinearLayout.VERTICAL);
-        TextView playerHeading = text("SOUNDIFY PLAYER", 17, Color.rgb(103, 232, 249), true);
+        TextView playerHeading = text("SEU ESPAÇO MUSICAL", 16, Color.rgb(255, 111, 130), true);
         playerHome.addView(playerHeading, new LinearLayout.LayoutParams(-1, dp(34)));
-        TextView playerHint = text("Sua central de música. Escolha um módulo para abrir.", 11,
-            Color.rgb(160, 180, 205), false);
-        playerHome.addView(playerHint, new LinearLayout.LayoutParams(-1, dp(34)));
+        TextView playerHint = text("Reprodução, coleções e ferramentas em um só lugar.", 11,
+            Color.rgb(166, 157, 140), false);
+        playerHome.addView(playerHint, new LinearLayout.LayoutParams(-1, dp(30)));
+
+        LinearLayout homeNowPlaying = new LinearLayout(this);
+        homeNowPlaying.setGravity(Gravity.CENTER_VERTICAL);
+        homeNowPlaying.setPadding(dp(11), dp(9), dp(10), dp(9));
+        homeNowPlaying.setBackground(background(Color.rgb(39, 20, 29), Color.rgb(112, 48, 65), 17));
+        LinearLayout.LayoutParams homeNowPlayingParams =
+            new LinearLayout.LayoutParams(-1, dp(68));
+        homeNowPlayingParams.topMargin = dp(7);
+        homeNowPlayingParams.bottomMargin = dp(8);
+        playerHome.addView(homeNowPlaying, homeNowPlayingParams);
+        TextView homeMusicGlyph = text("♫", 24, Color.rgb(255, 224, 229), true);
+        homeMusicGlyph.setGravity(Gravity.CENTER);
+        homeMusicGlyph.setBackground(background(Color.rgb(48, 38, 21),
+            Color.rgb(112, 43, 57), 12));
+        homeNowPlaying.addView(homeMusicGlyph, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        LinearLayout homeNowPlayingText = new LinearLayout(this);
+        homeNowPlayingText.setOrientation(LinearLayout.VERTICAL);
+        homeNowPlayingText.setGravity(Gravity.CENTER_VERTICAL);
+        homeNowPlayingText.setPadding(dp(10), 0, dp(5), 0);
+        homePlaybackTitle = text("Nada tocando ainda", 12, Color.WHITE, true);
+        homePlaybackTitle.setMaxLines(1);
+        homePlaybackSubtitle = text("Sua próxima faixa aparece aqui", 10,
+            Color.rgb(166, 157, 140), false);
+        homePlaybackSubtitle.setMaxLines(1);
+        homeNowPlayingText.addView(homePlaybackTitle, new LinearLayout.LayoutParams(-1, dp(22)));
+        homeNowPlayingText.addView(homePlaybackSubtitle, new LinearLayout.LayoutParams(-1, dp(20)));
+        homeNowPlaying.addView(homeNowPlayingText, new LinearLayout.LayoutParams(0, -1, 1));
+        homePlaybackButton = button("▶");
+        homePlaybackButton.setMinWidth(dp(42));
+        homePlaybackButton.setOnClickListener(v -> toggleMusicPlayback());
+        homeNowPlaying.addView(homePlaybackButton, new LinearLayout.LayoutParams(dp(46), dp(44)));
 
         // Atalho persistente de repetição na central do player flutuante.
-        Button floatingRepeatButton = button(repeatMode == 2 ? "↻  REPETIR FAIXA: ATIVO"
-            : "↻  REPETIR FAIXA: DESATIVADO");
-        LinearLayout.LayoutParams floatingRepeatParams = new LinearLayout.LayoutParams(-1, dp(40));
-        floatingRepeatParams.setMargins(0, dp(2), 0, dp(7));
+        Button floatingRepeatButton = button(repeatMode == 2 ? "↻  Repetição da faixa · Ativa"
+            : "↻  Repetição da faixa · Desativada");
+        LinearLayout.LayoutParams floatingRepeatParams = new LinearLayout.LayoutParams(-1, dp(38));
+        floatingRepeatParams.gravity = Gravity.CENTER_HORIZONTAL;
+        floatingRepeatParams.setMargins(0, dp(1), 0, dp(8));
         playerHome.addView(floatingRepeatButton, floatingRepeatParams);
         floatingRepeatButton.setOnClickListener(v -> {
+            int previousMode = repeatMode;
             repeatMode = repeatMode == 2 ? 0 : 2;
+            if (!persistMusicCollections()) {
+                repeatMode = previousMode;
+                floatingRepeatButton.setText(repeatMode == 2
+                    ? "↻  Repetição da faixa · Ativa" : "↻  Repetição da faixa · Desativada");
+                setMusicStatus("Não foi possível salvar a repetição. A configuração anterior foi mantida.");
+                return;
+            }
             floatingRepeatButton.setText(repeatMode == 2
-                ? "↻  REPETIR FAIXA: ATIVO" : "↻  REPETIR FAIXA: DESATIVADO");
-            persistMusicCollections();
+                ? "↻  Repetição da faixa · Ativa" : "↻  Repetição da faixa · Desativada");
             if (musicPlayer != null) {
                 setMusicStatus(repeatMode == 2
                     ? "Repetição contínua ativada. A faixa recomeçará ao terminar."
@@ -611,17 +759,21 @@ public class FloatingPlayerService extends Service {
             new String[]{"Biblioteca", "Playlists", "Favoritos"},
             new String[]{"library", "playlists", "favorites"});
         addPlayerModuleRow(playerHome,
-            new String[]{"〽", "≋", "◷"},
-            new String[]{"Equalizador", "Letras", "Temporizador"},
-            new String[]{"equalizer", "lyrics", "timer"});
+            new String[]{"〽", "≋", "▱"},
+            new String[]{"Equalizador", "Letras sincronizadas", "Letra compacta"},
+            new String[]{"equalizer", "lyrics", "compact_lyrics"});
+        addPlayerModuleRow(playerHome,
+            new String[]{"☷", "▣", "◷"},
+            new String[]{"Fila de reprodução", "Lixeira", "Cronômetro"},
+            new String[]{"queue", "trash", "timer"});
         addPlayerModuleRow(playerHome,
             new String[]{"◴", "▥", "⚙"},
             new String[]{"Histórico", "Visualizador", "Configurações"},
             new String[]{"history", "visualizer", "settings"});
         addPlayerModuleRow(playerHome,
-            new String[]{"✎", "🛡"},
-            new String[]{"Anotações", "Proteção local"},
-            new String[]{"notes", "storage"});
+            new String[]{"✎", "🛡", "🌐"},
+            new String[]{"Anotações", "Proteção local", "GLOBAL"},
+            new String[]{"notes", "storage", "global"});
         playerContent.addView(playerHome);
 
         // Tela da Biblioteca: mantém os controles de reprodução já existentes.
@@ -632,7 +784,7 @@ public class FloatingPlayerService extends Service {
         playerLibraryScreen.addView(libraryBack, new LinearLayout.LayoutParams(-1, dp(42)));
         libraryBack.setOnClickListener(v -> showPlayerHome());
 
-        TextView libraryHeading = text("MINHA BIBLIOTECA", 15, Color.rgb(103, 232, 249), true);
+        TextView libraryHeading = text("MINHA BIBLIOTECA", 15, Color.rgb(255, 77, 98), true);
         LinearLayout.LayoutParams libraryHeadingParams = new LinearLayout.LayoutParams(-1, dp(32));
         libraryHeadingParams.topMargin = dp(6);
         playerLibraryScreen.addView(libraryHeading, libraryHeadingParams);
@@ -669,31 +821,50 @@ public class FloatingPlayerService extends Service {
         LinearLayout nowPlayingCard = new LinearLayout(this);
         nowPlayingCard.setOrientation(LinearLayout.HORIZONTAL);
         nowPlayingCard.setGravity(Gravity.CENTER_VERTICAL);
-        nowPlayingCard.setPadding(dp(12), dp(8), dp(12), dp(8));
-        nowPlayingCard.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(45, 135, 190)),
-            background(Color.rgb(10, 25, 43), Color.rgb(44, 108, 151), 16), null));
-        nowPlayingCard.setElevation(dp(3));
-        LinearLayout.LayoutParams nowPlayingParams = new LinearLayout.LayoutParams(-1, dp(72));
-        nowPlayingParams.topMargin = dp(8);
-        nowPlayingParams.bottomMargin = dp(4);
+        nowPlayingCard.setPadding(dp(11), dp(10), dp(10), dp(10));
+        nowPlayingCard.setBackground(background(Color.rgb(34, 18, 25), Color.rgb(116, 47, 66), 18));
+        nowPlayingCard.setElevation(dp(2));
+        LinearLayout.LayoutParams nowPlayingParams = new LinearLayout.LayoutParams(-1, dp(132));
+        nowPlayingParams.topMargin = dp(9);
+        nowPlayingParams.bottomMargin = dp(5);
         playerLibraryScreen.addView(nowPlayingCard, nowPlayingParams);
-        TextView nowPlayingGlyph = text("♫", 27, Color.rgb(103, 232, 249), true);
-        nowPlayingGlyph.setGravity(Gravity.CENTER);
-        nowPlayingGlyph.setBackground(background(Color.rgb(20, 48, 75), Color.rgb(43, 112, 154), 12));
-        nowPlayingCard.addView(nowPlayingGlyph, new LinearLayout.LayoutParams(dp(52), dp(52)));
+
+        nowPlayingCover = new ImageView(this);
+        nowPlayingCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        nowPlayingCover.setBackground(background(Color.rgb(55, 24, 36), Color.rgb(151, 57, 80), 14));
+        if (Build.VERSION.SDK_INT >= 21) nowPlayingCover.setClipToOutline(true);
+        nowPlayingCover.setContentDescription("Capa da música atual");
+        LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(dp(108), dp(108));
+        coverParams.rightMargin = dp(12);
+        nowPlayingCard.addView(nowPlayingCover, coverParams);
+
         LinearLayout nowPlayingText = new LinearLayout(this);
         nowPlayingText.setOrientation(LinearLayout.VERTICAL);
         nowPlayingText.setGravity(Gravity.CENTER_VERTICAL);
-        nowPlayingText.setPadding(dp(11), 0, 0, 0);
-        nowPlayingTitle = text("Nenhuma faixa selecionada", 13, Color.WHITE, true);
-        nowPlayingTitle.setMaxLines(1);
-        nowPlayingSubtitle = text("Deslize para trocar • Toque duas vezes para reproduzir", 10,
-            Color.rgb(145, 185, 215), false);
-        nowPlayingSubtitle.setMaxLines(2);
-        nowPlayingText.addView(nowPlayingTitle, new LinearLayout.LayoutParams(-1, dp(25)));
-        nowPlayingText.addView(nowPlayingSubtitle, new LinearLayout.LayoutParams(-1, dp(30)));
         nowPlayingCard.addView(nowPlayingText, new LinearLayout.LayoutParams(0, -1, 1));
+        TextView nowPlayingEyebrow = text("TOCANDO AGORA", 9, Color.rgb(255, 129, 148), true);
+        nowPlayingText.addView(nowPlayingEyebrow, new LinearLayout.LayoutParams(-1, dp(18)));
+
+        LinearLayout nowPlayingTitleRow = new LinearLayout(this);
+        nowPlayingTitleRow.setGravity(Gravity.CENTER_VERTICAL);
+        nowPlayingText.addView(nowPlayingTitleRow, new LinearLayout.LayoutParams(-1, dp(35)));
+        nowPlayingTitle = text("Nenhuma faixa selecionada", 14, Color.WHITE, true);
+        nowPlayingTitle.setMaxLines(2);
+        nowPlayingTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nowPlayingTitleRow.addView(nowPlayingTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        nowPlayingFavoriteButton = button("♡");
+        nowPlayingFavoriteButton.setMinWidth(dp(36));
+        nowPlayingFavoriteButton.setPadding(0, 0, 0, 0);
+        nowPlayingTitleRow.addView(nowPlayingFavoriteButton, new LinearLayout.LayoutParams(dp(36), dp(34)));
+        nowPlayingFavoriteButton.setOnClickListener(v -> toggleCurrentTrackFavorite());
+
+        nowPlayingSubtitle = text("Escolha uma música da biblioteca para começar", 10,
+            Color.rgb(205, 170, 181), false);
+        nowPlayingSubtitle.setMaxLines(2);
+        nowPlayingSubtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nowPlayingText.addView(nowPlayingSubtitle, new LinearLayout.LayoutParams(-1, dp(38)));
         nowPlayingGestureSurface = nowPlayingCard;
+        refreshNowPlayingArtwork();
         playerGestureController = new PlayerGestureController(this, new PlayerGestureController.Actions() {
             @Override public void previous() { playPreviousMusic(); }
             @Override public void next() { playNextMusic(); }
@@ -719,7 +890,7 @@ public class FloatingPlayerService extends Service {
         controlNext.setMargins(dp(3), dp(8), dp(3), dp(4));
         musicControls.addView(nextMusicButton, controlNext);
         playerLibraryScreen.addView(musicControls);
-        playbackTimeText = text("0:00 / 0:00", 10, Color.rgb(160, 180, 205), false);
+        playbackTimeText = text("0:00 / 0:00", 10, Color.rgb(166, 157, 140), false);
         playerLibraryScreen.addView(playbackTimeText, new LinearLayout.LayoutParams(-1, dp(22)));
         musicSeekBar = new SeekBar(this);
         musicSeekBar.setMax(1);
@@ -739,7 +910,7 @@ public class FloatingPlayerService extends Service {
                 }
             }
         });
-        TextView volumeLabel = text("VOLUME DO REPRODUTOR", 10, Color.rgb(160, 180, 205), true);
+        TextView volumeLabel = text("VOLUME DO REPRODUTOR", 10, Color.rgb(166, 157, 140), true);
         playerLibraryScreen.addView(volumeLabel, new LinearLayout.LayoutParams(-1, dp(20)));
         musicVolumeBar = new SeekBar(this);
         musicVolumeBar.setMax(100);
@@ -768,6 +939,7 @@ public class FloatingPlayerService extends Service {
         playbackModes.addView(repeatButton, new LinearLayout.LayoutParams(0, dp(38), 1));
         playerLibraryScreen.addView(playbackModes);
         shuffleButton.setOnClickListener(v -> {
+            MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
             shuffleEnabled = !shuffleEnabled;
             if (shuffleEnabled && currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
                 String currentUri = musicUris.get(currentMusicIndex);
@@ -780,35 +952,48 @@ public class FloatingPlayerService extends Service {
                     playbackQueue.addAll(remaining);
                 }
             }
+            if (!persistMusicCollections()) {
+                snapshot.restore();
+                setMusicStatus("Não foi possível salvar o modo aleatório. A fila anterior foi mantida.");
+            }
             shuffleButton.setText(shuffleEnabled ? "⇄  ALEATÓRIO: ON" : "⇄  ALEATÓRIO");
-            persistMusicCollections();
         });
         repeatButton.setOnClickListener(v -> {
+            int previousMode = repeatMode;
             repeatMode = (repeatMode + 1) % 3;
+            if (!persistMusicCollections()) {
+                repeatMode = previousMode;
+                setMusicStatus("Não foi possível salvar o modo de repetição.");
+            }
             repeatButton.setText(repeatMode == 0 ? "↻  REPETIR: OFF"
                 : repeatMode == 1 ? "↻  REPETIR: FILA" : "↻  REPETIR: FAIXA");
-            persistMusicCollections();
         });
 
         Button sortButton = button(musicSortLabel());
         playerLibraryScreen.addView(sortButton, new LinearLayout.LayoutParams(-1, dp(38)));
-        sortButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Ordenar biblioteca")
-            .setItems(new String[]{"Adição recente", "Título", "Artista", "Álbum"}, (dialog, which) -> {
-                musicSortMode = new String[]{"added", "title", "artist", "album"}[which];
-                getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
-                    .putString("music_sort_mode", musicSortMode).apply();
-                sortButton.setText(musicSortLabel());
-                renderMusicPlaylist();
-            }).show());
+        sortButton.setOnClickListener(v -> {
+            AlertDialog sortDialog = new AlertDialog.Builder(this)
+                .setTitle("Ordenar biblioteca")
+                .setItems(new String[]{"Adição recente", "Título", "Artista", "Álbum"}, (dialog, which) -> {
+                    String previousSort = musicSortMode;
+                    musicSortMode = new String[]{"added", "title", "artist", "album"}[which];
+                    if (!persistMusicPlaylist()) {
+                        musicSortMode = previousSort;
+                        setMusicStatus("Não foi possível salvar a ordenação da biblioteca.");
+                    }
+                    sortButton.setText(musicSortLabel());
+                    renderMusicPlaylist();
+                }).create();
+            showPlayerDialog(sortDialog);
+        });
         musicSearchInput = new EditText(this);
         musicSearchInput.setSingleLine(true);
         musicSearchInput.setTextSize(12);
         musicSearchInput.setHint("Pesquisar por música, artista ou álbum");
         musicSearchInput.setTextColor(Color.WHITE);
-        musicSearchInput.setHintTextColor(Color.rgb(125, 145, 170));
+        musicSearchInput.setHintTextColor(Color.rgb(166, 157, 140));
         musicSearchInput.setPadding(dp(12), 0, dp(12), 0);
-        musicSearchInput.setBackground(background(Color.rgb(14, 27, 45), Color.rgb(37, 57, 82), 10));
+        musicSearchInput.setBackground(background(Color.rgb(24, 23, 20), Color.rgb(63, 38, 46), 10));
         playerLibraryScreen.addView(musicSearchInput, new LinearLayout.LayoutParams(-1, dp(42)));
         musicSearchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
@@ -819,7 +1004,7 @@ public class FloatingPlayerService extends Service {
             @Override public void afterTextChanged(Editable value) { }
         });
 
-        musicStatus = text("Nenhuma música selecionada.", 11, Color.rgb(145, 166, 194), false);
+        musicStatus = text("Nenhuma música selecionada.", 11, Color.rgb(166, 157, 140), false);
         LinearLayout.LayoutParams musicStatusParams = new LinearLayout.LayoutParams(-1, dp(38));
         musicStatusParams.topMargin = dp(4);
         playerLibraryScreen.addView(musicStatus, musicStatusParams);
@@ -856,9 +1041,10 @@ public class FloatingPlayerService extends Service {
         ));
         panel = scroll;
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
-        int width = Math.max(dp(280), Math.min(screenWidth - dp(24), dp(520)));
-        int availableHeight = getResources().getDisplayMetrics().heightPixels - dp(100);
-        int height = Math.min(Math.max(dp(300), availableHeight), dp(620));
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        int width = Math.min(Math.max(dp(180), screenWidth - dp(20)), dp(520));
+        int availableHeight = Math.max(dp(180), screenHeight - dp(56));
+        int height = Math.min(availableHeight, dp(680));
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
             width, height,
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -870,42 +1056,373 @@ public class FloatingPlayerService extends Service {
         params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
         try {
             windowManager.addView(panel, params);
-            panel.setAlpha(0f);
-            panel.setTranslationY(dp(12));
-            panel.animate().alpha(1f).translationY(0f).setDuration(190L).start();
+            panel.setAlpha(1f);
+            panel.setTranslationY(0f);
             startPlaybackProgressUpdates();
         } catch (Exception e) { panelOpen = false; panel = null; }
     }
 
     private void addPlayerModuleRow(LinearLayout parent, String[] icons, String[] labels, String[] modules) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(94));
-        rowParams.topMargin = dp(5);
-        parent.addView(row, rowParams);
         for (int i = 0; i < labels.length; i++) {
             final String module = modules[i];
             final String label = labels[i];
             LinearLayout tile = new LinearLayout(this);
-            tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(3), dp(5), dp(3), dp(5));
-            tile.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.rgb(45, 135, 190)),
-                background(Color.rgb(14, 29, 49), Color.rgb(45, 83, 119), 14), null));
-            tile.setElevation(dp(2));
+            tile.setOrientation(LinearLayout.HORIZONTAL);
+            tile.setGravity(Gravity.CENTER_VERTICAL);
+            tile.setPadding(dp(11), dp(8), dp(10), dp(8));
+            GradientDrawable tileSurface = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(35, 22, 28), Color.rgb(17, 17, 20)});
+            tileSurface.setCornerRadius(dp(15));
+            tileSurface.setStroke(dp(1), Color.rgb(65, 39, 47));
+            tile.setBackground(tileSurface);
             tile.setClickable(true);
             tile.setFocusable(true);
-            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, -1, 1);
-            tileParams.setMargins(dp(3), 0, dp(3), 0);
-            row.addView(tile, tileParams);
-            TextView icon = text(icons[i], 23, Color.rgb(103, 232, 249), true);
+            if (Build.VERSION.SDK_INT >= 21) tile.setStateListAnimator(null);
+
+            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(-1, dp(64));
+            tileParams.setMargins(dp(1), dp(4), dp(1), dp(4));
+            parent.addView(tile, tileParams);
+
+            LinearLayout iconHolder = new LinearLayout(this);
+            iconHolder.setGravity(Gravity.CENTER);
+            GradientDrawable iconSurface = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(91, 31, 48), Color.rgb(40, 20, 28)});
+            iconSurface.setCornerRadius(dp(13));
+            iconSurface.setStroke(dp(1), Color.rgb(112, 49, 65));
+            iconHolder.setBackground(iconSurface);
+            tile.addView(iconHolder, new LinearLayout.LayoutParams(dp(43), dp(43)));
+
+            TextView icon = text(icons[i], 21, Color.rgb(255, 133, 151), true);
             icon.setGravity(Gravity.CENTER);
-            tile.addView(icon, new LinearLayout.LayoutParams(-1, dp(38)));
-            TextView title = text(label, 10, Color.WHITE, true);
-            title.setGravity(Gravity.CENTER);
-            tile.addView(title, new LinearLayout.LayoutParams(-1, dp(28)));
+            iconHolder.addView(icon, new LinearLayout.LayoutParams(-1, -1));
+
+            LinearLayout copy = new LinearLayout(this);
+            copy.setOrientation(LinearLayout.VERTICAL);
+            copy.setGravity(Gravity.CENTER_VERTICAL);
+            copy.setPadding(dp(12), 0, dp(5), 0);
+            tile.addView(copy, new LinearLayout.LayoutParams(0, -1, 1));
+
+            TextView title = text(label, 12, Color.WHITE, true);
+            title.setMaxLines(1);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(title, new LinearLayout.LayoutParams(-1, dp(21)));
+
+            TextView hint = text(playerModuleHint(module), 9, Color.rgb(174, 151, 159), false);
+            hint.setMaxLines(1);
+            hint.setSingleLine(true);
+            hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(hint, new LinearLayout.LayoutParams(-1, dp(17)));
+
+            TextView arrow = text("›", 23, Color.rgb(183, 123, 136), false);
+            arrow.setGravity(Gravity.CENTER);
+            tile.addView(arrow, new LinearLayout.LayoutParams(dp(22), dp(42)));
             tile.setOnClickListener(v -> openPlayerModule(module, label));
         }
+    }
+
+    private String playerModuleHint(String module) {
+        switch (module) {
+            case "library": return "Suas faixas";
+            case "playlists": return "Coleções";
+            case "favorites": return "Salvas por você";
+            case "equalizer": return "Som personalizado";
+            case "lyrics": return "Acompanhar música";
+            case "timer": return "Tempo de reprodução";
+            case "history": return "Tocadas recentemente";
+            case "visualizer": return "Sinal de áudio";
+            case "settings": return "Ajustes do player";
+            case "notes": return "Notas locais";
+            case "storage": return "Privacidade e arquivos";
+            case "global": return "Biblioteca compartilhada";
+            default: return "Abrir recurso";
+        }
+    }
+
+    private void buildGlobalModule() {
+        Button back = button("‹  Voltar à central");
+        playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
+        back.setOnClickListener(v -> showPlayerHome());
+        TextView heading = text("GLOBAL · BIBLIOTECA COMPARTILHADA", 14, Color.rgb(255, 77, 98), true);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, dp(36));
+        hp.topMargin = dp(8);
+        playerModuleScreen.addView(heading, hp);
+        TextView status = text("Carregando catálogo...", 11, Color.rgb(166, 157, 140), false);
+        playerModuleScreen.addView(status, new LinearLayout.LayoutParams(-1, dp(30)));
+        Button refresh = button("ATUALIZAR GLOBAL  ↻");
+        playerModuleScreen.addView(refresh, new LinearLayout.LayoutParams(-1, dp(40)));
+        LinearLayout tracks = new LinearLayout(this);
+        tracks.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(tracks);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, 0, 1);
+        sp.topMargin = dp(7);
+        playerModuleScreen.addView(scroll, sp);
+        refresh.setOnClickListener(v -> loadGlobalCatalog(tracks, status));
+        loadGlobalCatalog(tracks, status);
+    }
+
+    private String globalApiBase() {
+        String base = BuildConfig.SOUNDIFY_API_BASE_URL == null ? "" : BuildConfig.SOUNDIFY_API_BASE_URL.trim();
+        if (base.isEmpty()) base = "https://soundify-api-production.up.railway.app";
+        while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        return base;
+    }
+
+    private void loadGlobalCatalog(LinearLayout tracks, TextView status) {
+        String userToken = SessionStore.getToken(this);
+        String ownerToken = SessionStore.getDonoToken(this);
+        ArrayList<String> tokens = new ArrayList<>();
+        if (userToken != null && !userToken.trim().isEmpty()) tokens.add(userToken);
+        if (ownerToken != null && !ownerToken.trim().isEmpty() && !tokens.contains(ownerToken)) {
+            tokens.add(ownerToken);
+        }
+        if (tokens.isEmpty()) {
+            tracks.removeAllViews();
+            status.setText("Entre na sua conta Soundify ou DONO para acessar o catálogo GLOBAL.");
+            return;
+        }
+        status.setText("Sincronizando biblioteca compartilhada...");
+        journalExecutor.execute(() -> {
+            Exception lastError = null;
+            for (String token : tokens) {
+                HttpURLConnection connection = null;
+                try {
+                    URL url = new URL(globalApiBase() + "/dono/files");
+                    connection = (HttpURLConnection) url.openConnection();
+                    connection.setRequestMethod("GET");
+                    connection.setConnectTimeout(12000);
+                    connection.setReadTimeout(20000);
+                    connection.setRequestProperty("Authorization", "Bearer " + token);
+                    connection.setRequestProperty("Accept", "application/json");
+                    int code = connection.getResponseCode();
+                    if (code == 401 || code == 403) {
+                        lastError = new IllegalStateException("Sessão recusada pelo catálogo (HTTP " + code + ").");
+                        continue;
+                    }
+                    InputStream input = code >= 200 && code < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                    StringBuilder body = new StringBuilder();
+                    if (input != null) try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) body.append(line);
+                    }
+                    if (code < 200 || code >= 300) {
+                        throw new IllegalStateException("Catálogo GLOBAL indisponível (HTTP " + code + ").");
+                    }
+                    JSONObject response = new JSONObject(body.toString());
+                    JSONArray items = response.optJSONArray("items");
+                    JSONArray result = items == null ? new JSONArray() : items;
+                    handler.post(() -> renderGlobalCatalog(tracks, status, result));
+                    return;
+                } catch (Exception error) {
+                    lastError = error;
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+            }
+            Exception failure = lastError;
+            handler.post(() -> status.setText("Falha ao carregar GLOBAL: "
+                + (failure == null ? "nenhuma sessão disponível." : failure.getMessage())));
+        });
+    }
+
+    private void renderGlobalCatalog(LinearLayout tracks, TextView status, JSONArray items) {
+        tracks.removeAllViews();
+        status.setText(items.length() + (items.length() == 1 ? " música publicada" : " músicas publicadas"));
+        if (items.length() == 0) {
+            TextView empty = text("Ainda não há músicas no GLOBAL. As faixas publicadas pelo DONO aparecerão aqui.",
+                    12, Color.rgb(166, 157, 140), false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(12), dp(24), dp(12), dp(24));
+            tracks.addView(empty);
+            return;
+        }
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            String id = item.optString("id");
+            String name = item.optString("name", "Faixa GLOBAL");
+            String type = item.optString("type", "MP3").toUpperCase(java.util.Locale.ROOT);
+            long bytes = item.optLong("size_bytes", 0L);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(dp(10), dp(8), dp(10), dp(8));
+            card.setBackground(background(Color.rgb(24, 23, 20), Color.rgb(99, 37, 52), 13));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, dp(62));
+            cp.bottomMargin = dp(7);
+            tracks.addView(card, cp);
+            TextView cover = text("♫", 22, Color.rgb(255, 77, 98), true);
+            cover.setGravity(Gravity.CENTER);
+            card.addView(cover, new LinearLayout.LayoutParams(dp(42), -1));
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setPadding(dp(9), 0, dp(5), 0);
+            info.addView(text(name, 12, Color.WHITE, true));
+            String size = bytes > 0 ? String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0) : "Tamanho indisponível";
+            info.addView(text(type + "  •  " + size, 10, Color.rgb(166, 157, 140), false));
+            card.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+            Button play = button("▶");
+            card.addView(play, new LinearLayout.LayoutParams(dp(48), dp(42)));
+            play.setOnClickListener(v -> downloadAndPlayGlobal(item));
+            View.OnLongClickListener globalLongPress = v -> {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                showGlobalTrackActions(item);
+                return true;
+            };
+            card.setOnLongClickListener(globalLongPress);
+            info.setOnLongClickListener(globalLongPress);
+            cover.setOnLongClickListener(globalLongPress);
+        }
+    }
+
+    private void showGlobalTrackActions(JSONObject item) {
+        if (item == null) return;
+        String name = item.optString("name", "Faixa GLOBAL");
+        String type = item.optString("type", "MP3").toUpperCase(java.util.Locale.ROOT);
+        long bytes = item.optLong("size_bytes", 0L);
+        String details = name + "\n" + type + (bytes > 0
+            ? " • " + String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0)
+            : " • tamanho indisponível");
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(new String[]{"Reproduzir agora", "Ver detalhes"}, (d, choice) -> {
+                if (choice == 0) downloadAndPlayGlobal(item);
+                else {
+                    AlertDialog detailsDialog = new AlertDialog.Builder(this)
+                        .setTitle("Detalhes da faixa").setMessage(details)
+                        .setPositiveButton("Fechar", null).create();
+                    showPlayerDialog(detailsDialog);
+                }
+            }).setNegativeButton("Cancelar", null).create();
+        showPlayerDialog(dialog);
+    }
+
+    private void downloadAndPlayGlobal(JSONObject item) {
+        String id = item == null ? "" : item.optString("id", "").trim();
+        if (id.isEmpty()) {
+            setMusicStatus("Esta faixa GLOBAL não possui um identificador válido.");
+            return;
+        }
+        String type = item.optString("type", "mp3").toLowerCase(java.util.Locale.ROOT);
+        String extension = "mp4".equals(type) ? "mp4" : "mp3";
+        String streamPath = "/dono/files/" + Uri.encode(id) + "/stream";
+
+        ArrayList<String> tokens = new ArrayList<>();
+        String userToken = SessionStore.getToken(this);
+        String ownerToken = SessionStore.getDonoToken(this);
+        if (userToken != null && !userToken.trim().isEmpty()) tokens.add(userToken);
+        if (ownerToken != null && !ownerToken.trim().isEmpty() && !tokens.contains(ownerToken)) {
+            tokens.add(ownerToken);
+        }
+        if (tokens.isEmpty()) {
+            setMusicStatus("Entre na sua conta Soundify ou DONO para reproduzir GLOBAL.");
+            return;
+        }
+
+        setMusicStatus("Preparando: " + item.optString("name", "faixa GLOBAL") + "...");
+        mediaImports.execute(() -> {
+            HttpURLConnection connection = null;
+            File temporary = null;
+            try {
+                File directory = new File(getFilesDir(), "global-library");
+                if (!directory.exists() && !directory.mkdirs()) {
+                    throw new java.io.IOException("Não foi possível criar o armazenamento GLOBAL.");
+                }
+                String safeId = id.replaceAll("[^A-Za-z0-9_-]", "_");
+                File target = new File(directory, safeId + "." + extension);
+                temporary = new File(directory, safeId + "." + extension + ".part");
+                Exception lastError = null;
+                boolean downloaded = false;
+
+                for (String token : tokens) {
+                    connection = (HttpURLConnection) new URL(globalApiBase() + streamPath).openConnection();
+                    connection.setRequestMethod("GET");
+                    connection.setConnectTimeout(15000);
+                    connection.setReadTimeout(120000);
+                    connection.setRequestProperty("Authorization", "Bearer " + token);
+                    connection.setRequestProperty("Accept", "audio/mpeg, video/mp4, application/octet-stream");
+                    int code = connection.getResponseCode();
+                    if (code == 401 || code == 403) {
+                        lastError = new java.io.IOException("A sessão não tem acesso a esta faixa (HTTP " + code + ").");
+                        connection.disconnect();
+                        connection = null;
+                        continue;
+                    }
+                    if (code < 200 || code >= 300) {
+                        throw new java.io.IOException("Download GLOBAL falhou (HTTP " + code + ").");
+                    }
+                    long total = 0L;
+                    try (InputStream input = connection.getInputStream();
+                         java.io.OutputStream output = new java.io.BufferedOutputStream(
+                             new java.io.FileOutputStream(temporary, false))) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = input.read(buffer)) != -1) {
+                            total += read;
+                            if (total > 160L * 1024L * 1024L) {
+                                throw new java.io.IOException("A faixa excede o limite de download do player.");
+                            }
+                            output.write(buffer, 0, read);
+                        }
+                    }
+                    if (total == 0L) throw new java.io.IOException("O servidor retornou um arquivo vazio.");
+                    downloaded = true;
+                    break;
+                }
+                if (!downloaded) {
+                    throw lastError == null
+                        ? new java.io.IOException("Nenhuma sessão válida para reproduzir GLOBAL.")
+                        : lastError;
+                }
+                if (target.exists() && !target.delete()) {
+                    throw new java.io.IOException("Não foi possível atualizar o cache GLOBAL.");
+                }
+                if (!temporary.renameTo(target)) {
+                    throw new java.io.IOException("Não foi possível finalizar o download GLOBAL.");
+                }
+
+                File ready = target;
+                handler.post(() -> {
+                    try {
+                        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+                        String uri = Uri.fromFile(ready).toString();
+                        int index = musicUris.indexOf(uri);
+                        if (index < 0) {
+                            musicUris.add(uri);
+                            index = musicUris.size() - 1;
+                        }
+                        JSONObject metadata = new JSONObject();
+                        metadata.put("title", item.optString("name", "Faixa GLOBAL"));
+                        metadata.put("artist", "Biblioteca compartilhada");
+                        metadata.put("album", "GLOBAL");
+                        metadata.put("hasAudio", "yes");
+                        musicMetadata.put(uri, metadata);
+                        playbackQueue.clear();
+                        playbackQueue.add(uri);
+                        if (!persistMusicPlaylist()) {
+                            snapshot.restore();
+                            setMusicStatus("A faixa GLOBAL foi baixada, mas não foi possível registrá-la na biblioteca.");
+                            return;
+                        }
+                        setMusicStatus("GLOBAL · " + item.optString("name", "Faixa"));
+                        playMusic(index);
+                    } catch (Exception error) {
+                        setMusicStatus("A faixa foi baixada, mas não pôde iniciar: " + error.getMessage());
+                    }
+                });
+            } catch (Exception error) {
+                if (temporary != null && temporary.exists()) temporary.delete();
+                String message = error.getMessage() == null ? "erro desconhecido" : error.getMessage();
+                handler.post(() -> setMusicStatus("Erro ao reproduzir GLOBAL: " + message));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
     }
 
     private void showPlayerHome() {
@@ -952,6 +1469,24 @@ public class FloatingPlayerService extends Service {
         }
         if ("playlists".equals(module)) {
             buildPlaylistsModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+            return;
+        }
+        if ("queue".equals(module)) {
+            buildQueueModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+            return;
+        }
+        if ("trash".equals(module)) {
+            buildTrashModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+            return;
+        }
+        if ("compact_lyrics".equals(module)) {
+            buildCompactLyricsModule();
             playerModuleScreen.setVisibility(View.VISIBLE);
             animateScreenIn(playerModuleScreen);
             return;
@@ -1004,17 +1539,23 @@ public class FloatingPlayerService extends Service {
             animateScreenIn(playerModuleScreen);
             return;
         }
+        if ("global".equals(module)) {
+            buildGlobalModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+            return;
+        }
         Button back = button("‹  Voltar à central");
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
         back.setOnClickListener(v -> showPlayerHome());
-        TextView heading = text(label.toUpperCase(), 16, Color.rgb(103, 232, 249), true);
+        TextView heading = text(label.toUpperCase(), 16, Color.rgb(255, 77, 98), true);
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, dp(42));
         headingParams.topMargin = dp(12);
         playerModuleScreen.addView(heading, headingParams);
         TextView status = text("Módulo não reconhecido. Volte à central e selecione uma função disponível.",
-            12, Color.rgb(190, 205, 225), false);
+            12, Color.rgb(166, 157, 140), false);
         status.setPadding(dp(10), dp(12), dp(10), dp(12));
-        status.setBackground(background(Color.rgb(14, 27, 45), Color.rgb(37, 57, 82), 12));
+        status.setBackground(background(Color.rgb(24, 23, 20), Color.rgb(63, 38, 46), 12));
         playerModuleScreen.addView(status, new LinearLayout.LayoutParams(-1, -2));
         playerModuleScreen.setVisibility(View.VISIBLE);
     }
@@ -1030,6 +1571,9 @@ public class FloatingPlayerService extends Service {
     }
 
     private void importMusicFiles(ArrayList<String> incoming) {
+        final ArrayList<String> librarySnapshot = new ArrayList<>(musicUris);
+        final ArrayList<String> importSnapshot = incoming == null
+            ? new ArrayList<>() : new ArrayList<>(incoming);
         mediaImports.execute(() -> {
             int imported = 0;
             int importedLrc = 0;
@@ -1037,7 +1581,7 @@ public class FloatingPlayerService extends Service {
             ArrayList<String> importedUris = new ArrayList<>();
             HashMap<String, JSONObject> importedMetadata = new HashMap<>();
             HashMap<String, String> importedLyrics = new HashMap<>();
-            for (String raw : incoming) {
+            for (String raw : importSnapshot) {
                 if (raw == null || !raw.startsWith("content://")) continue;
                 Uri source = Uri.parse(raw);
                 File temporary = null;
@@ -1063,7 +1607,7 @@ public class FloatingPlayerService extends Service {
                         String target = originalName.substring(0, originalName.length() - 4).trim()
                             .toLowerCase(java.util.Locale.ROOT).replace('_', ' ').replace('-', ' ').trim();
                         String matchedUri = null;
-                        for (String candidateUri : new ArrayList<>(musicUris)) {
+                        for (String candidateUri : librarySnapshot) {
                             File candidate = fileFromMusicUri(candidateUri);
                             if (candidate == null || !candidate.isFile()) continue;
                             String candidateName = candidate.getName();
@@ -1109,7 +1653,10 @@ public class FloatingPlayerService extends Service {
             final int count = imported;
             final int lrcCount = importedLrc;
             final String error = failure;
+            if (serviceDestroyed) return; // completed files are recovered as orphans on next service start
             handler.post(() -> {
+                if (serviceDestroyed) return;
+                MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                 for (String importedUri : importedUris) {
                     if (!musicUris.contains(importedUri)) {
                         musicUris.add(importedUri);
@@ -1125,17 +1672,26 @@ public class FloatingPlayerService extends Service {
                     String importedText = importedLyrics.get(lyricUri);
                     if (importedText != null && !importedText.trim().isEmpty()) trackLyrics.put(lyricUri, importedText);
                 }
-                persistMusicPlaylist();
+                boolean saved = persistMusicPlaylist();
+                if (!saved) {
+                    snapshot.restore();
+                    android.util.Log.e("SOUNDIFY_IMPORT", "Os arquivos foram copiados, mas o índice da biblioteca não pôde ser salvo.");
+                }
                 if (panelOpen) renderMusicPlaylist();
-                String message = count > 0
-                    ? count + " música(s) copiadas para a biblioteca privada do SOUNDIFY."
-                    : "Nenhuma música foi importada.";
-                if (lrcCount > 0) message += " " + lrcCount + " arquivo(s) LRC associado(s) automaticamente.";
+                String message;
+                if (!saved) {
+                    message = "Não foi possível atualizar a biblioteca. Os arquivos copiados serão recuperados automaticamente ao reabrir o SOUNDIFY.";
+                } else {
+                    message = count > 0
+                        ? count + " música(s) copiadas para a biblioteca privada do SOUNDIFY."
+                        : "Nenhuma música foi importada.";
+                    if (lrcCount > 0) message += " " + lrcCount + " arquivo(s) LRC associado(s) automaticamente.";
+                }
                 if (error != null) message += " Erro: " + error;
                 updateMusicControls(message);
-                if (count > 0 || lrcCount > 0) Toast.makeText(this,
+                if (saved && (count > 0 || lrcCount > 0)) Toast.makeText(this,
                     count + " música(s) e " + lrcCount + " letra(s) LRC importadas.", Toast.LENGTH_LONG).show();
-                if (count > 0) scanExistingTracksForEmbeddedLyrics();
+                if (saved && count > 0) scanExistingTracksForEmbeddedLyrics();
             });
         });
     }
@@ -1247,10 +1803,11 @@ public class FloatingPlayerService extends Service {
         // e depois procura letras incorporadas ou disponíveis no catálogo.
         if (!legacyUris.isEmpty()) importMusicFiles(legacyUris);
         recoverOrphanedMusicFiles();
+        recoverOrphanedTrashFiles();
         scanExistingTracksForEmbeddedLyrics();
     }
 
-    private void persistMusicPlaylist() {
+    private boolean persistMusicPlaylist() {
         JSONArray saved = new JSONArray();
         for (String uri : musicUris) saved.put(uri);
         JSONObject metadata = new JSONObject();
@@ -1291,15 +1848,20 @@ public class FloatingPlayerService extends Service {
             .putString("history", new JSONArray(playbackHistory).toString())
             .putString("playback_queue", new JSONArray(playbackQueue).toString()).commit();
         if (committedState && !serviceDestroyed) {
-            journalExecutor.execute(() -> {
-                try { MusicStateJournal.save(this, statePreferences); }
-                catch (Exception error) { android.util.Log.e("SOUNDIFY_VAULT", "Falha ao atualizar diário local", error); }
-            });
+            try {
+                journalExecutor.execute(() -> {
+                    try { MusicStateJournal.save(this, statePreferences); }
+                    catch (Exception error) { android.util.Log.e("SOUNDIFY_VAULT", "Falha ao atualizar diário local", error); }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException shutdownRace) {
+                android.util.Log.w("SOUNDIFY_VAULT", "Diário local não agendado porque o serviço está encerrando.", shutdownRace);
+            }
         }
+        return committedState;
     }
 
-    private void persistMusicCollections() {
-        persistMusicPlaylist();
+    private boolean persistMusicCollections() {
+        return persistMusicPlaylist();
     }
 
 
@@ -1344,20 +1906,195 @@ public class FloatingPlayerService extends Service {
             if (serviceDestroyed) return;
             handler.post(() -> {
                 if (serviceDestroyed) return;
+                MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                 int restored = 0;
                 for (String uri : recovered.keySet()) {
-                    if (!musicUris.contains(uri)) {
-                        musicUris.add(uri);
-                        musicMetadata.put(uri, recovered.get(uri));
-                        restored++;
+                    if (musicUris.contains(uri)) continue;
+
+                    // A restore may have completed its file rename but not its index commit.
+                    String recoveredHash = recovered.get(uri).optString("sha256", "");
+                    String previousTrashUri = null;
+                    if (!recoveredHash.isEmpty()) {
+                        for (String candidate : musicTrashUris) {
+                            File candidateFile = fileFromMusicUri(candidate);
+                            if (candidateFile != null && candidateFile.isFile()) continue;
+                            JSONObject previousMetadata = musicMetadata.get(candidate);
+                            if (previousMetadata != null
+                                    && recoveredHash.equals(previousMetadata.optString("sha256", ""))) {
+                                previousTrashUri = candidate;
+                                break;
+                            }
+                        }
                     }
+
+                    musicUris.add(uri);
+                    if (previousTrashUri != null) {
+                        musicTrashUris.remove(previousTrashUri);
+                        if (favoriteMusicUris.remove(previousTrashUri)) favoriteMusicUris.add(uri);
+                        for (ArrayList<String> tracks : musicPlaylists.values()) {
+                            for (int i = 0; i < tracks.size(); i++) {
+                                if (previousTrashUri.equals(tracks.get(i))) tracks.set(i, uri);
+                            }
+                        }
+                        for (int i = 0; i < playbackQueue.size(); i++) {
+                            if (previousTrashUri.equals(playbackQueue.get(i))) playbackQueue.set(i, uri);
+                        }
+                        String previousLyrics = trackLyrics.remove(previousTrashUri);
+                        if (previousLyrics != null) trackLyrics.put(uri, previousLyrics);
+                        long previousLookup = lyricLookupChecked.optLong(previousTrashUri, 0L);
+                        lyricLookupChecked.remove(previousTrashUri);
+                        if (previousLookup > 0L) {
+                            try { lyricLookupChecked.put(uri, previousLookup); } catch (Exception ignored) { }
+                        }
+                        JSONObject previousMetadata = musicMetadata.remove(previousTrashUri);
+                        musicMetadata.put(uri, previousMetadata == null ? recovered.get(uri) : previousMetadata);
+                        for (JSONObject historyEntry : playbackHistory) {
+                            if (previousTrashUri.equals(historyEntry.optString("uri", ""))) {
+                                try { historyEntry.put("uri", uri); } catch (Exception ignored) { }
+                            }
+                        }
+                    } else {
+                        musicMetadata.put(uri, recovered.get(uri));
+                    }
+                    restored++;
                 }
                 if (restored > 0) {
-                    persistMusicPlaylist();
+                    if (!persistMusicPlaylist()) {
+                        snapshot.restore();
+                        setMusicStatus("Arquivos recuperados encontrados, mas o índice não pôde ser salvo. Eles serão verificados novamente.");
+                        return;
+                    }
                     setMusicStatus(restored + " música(s) recuperada(s) após uma interrupção.");
                     if (panelOpen) renderMusicPlaylist();
                     scanExistingTracksForEmbeddedLyrics();
                 }
+            });
+        });
+    }
+
+    /**
+     * Recovers audio files moved to the trash directory if the process stopped
+     * between the physical move and the SharedPreferences commit.
+     */
+    private void recoverOrphanedTrashFiles() {
+        File trashDirectory = new File(getFilesDir(), "music-trash");
+        File[] files = trashDirectory.listFiles();
+        if (files == null || files.length == 0) return;
+
+        LinkedHashSet<String> known = new LinkedHashSet<>(musicTrashUris);
+        ArrayList<File> candidates = new ArrayList<>();
+        for (File file : files) {
+            if (!LocalMusicVault.isAudioFile(file)) continue;
+            String uri = Uri.fromFile(file).toString();
+            if (!known.contains(uri)) candidates.add(file);
+        }
+        if (candidates.isEmpty()) return;
+
+        mediaImports.execute(() -> {
+            HashMap<String, JSONObject> recovered = new HashMap<>();
+            for (File file : candidates) {
+                try {
+                    JSONObject metadata;
+                    try { metadata = readTrackMetadata(file); }
+                    catch (Exception metadataError) {
+                        metadata = new JSONObject();
+                        String title = file.getName();
+                        int dot = title.lastIndexOf('.');
+                        if (dot > 0) title = title.substring(0, dot);
+                        metadata.put("title", title);
+                        metadata.put("artist", "Desconhecido");
+                        metadata.put("album", "");
+                        metadata.put("duration", "0");
+                        metadata.put("hasAudio", "yes");
+                    }
+                    if ("no".equalsIgnoreCase(metadata.optString("hasAudio"))) continue;
+                    metadata.put("sha256", LocalMusicVault.sha256(file));
+                    metadata.put("storedBytes", file.length());
+                    recovered.put(Uri.fromFile(file).toString(), metadata);
+                } catch (Exception error) {
+                    android.util.Log.e("SOUNDIFY_TRASH", "Falha ao recuperar arquivo da lixeira", error);
+                }
+            }
+            if (serviceDestroyed || recovered.isEmpty()) return;
+            handler.post(() -> {
+                if (serviceDestroyed) return;
+                MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+                String activeUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+                    ? musicUris.get(currentMusicIndex) : null;
+                boolean activeTrackMovedToTrash = false;
+                int restored = 0;
+                for (String uri : recovered.keySet()) {
+                    if (musicTrashUris.contains(uri) || musicUris.contains(uri)) continue;
+
+                    // If the process died after renameTo() but before saving the index,
+                    // reconnect the trashed file to its previous library references by SHA-256.
+                    String recoveredHash = recovered.get(uri).optString("sha256", "");
+                    String previousUri = null;
+                    if (!recoveredHash.isEmpty()) {
+                        for (String candidate : musicUris) {
+                            File candidateFile = fileFromMusicUri(candidate);
+                            if (candidateFile != null && candidateFile.isFile()) continue;
+                            JSONObject previousMetadata = musicMetadata.get(candidate);
+                            if (previousMetadata != null
+                                    && recoveredHash.equals(previousMetadata.optString("sha256", ""))) {
+                                previousUri = candidate;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (previousUri != null) {
+                        int previousIndex = musicUris.indexOf(previousUri);
+                        musicUris.remove(previousUri);
+                        musicTrashUris.add(uri);
+                        if (previousUri.equals(activeUri)) activeTrackMovedToTrash = true;
+                        if (previousIndex >= 0) {
+                            if (currentMusicIndex == previousIndex) currentMusicIndex = -1;
+                            else if (currentMusicIndex > previousIndex) currentMusicIndex--;
+                        }
+                        if (favoriteMusicUris.remove(previousUri)) favoriteMusicUris.add(uri);
+                        for (ArrayList<String> tracks : musicPlaylists.values()) {
+                            for (int i = 0; i < tracks.size(); i++) {
+                                if (previousUri.equals(tracks.get(i))) tracks.set(i, uri);
+                            }
+                        }
+                        for (int i = 0; i < playbackQueue.size(); i++) {
+                            if (previousUri.equals(playbackQueue.get(i))) playbackQueue.set(i, uri);
+                        }
+                        String previousLyrics = trackLyrics.remove(previousUri);
+                        if (previousLyrics != null) trackLyrics.put(uri, previousLyrics);
+                        long previousLookup = lyricLookupChecked.optLong(previousUri, 0L);
+                        lyricLookupChecked.remove(previousUri);
+                        if (previousLookup > 0L) {
+                            try { lyricLookupChecked.put(uri, previousLookup); } catch (Exception ignored) { }
+                        }
+                        JSONObject previousMetadata = musicMetadata.remove(previousUri);
+                        musicMetadata.put(uri, previousMetadata == null ? recovered.get(uri) : previousMetadata);
+                        for (JSONObject historyEntry : playbackHistory) {
+                            if (previousUri.equals(historyEntry.optString("uri", ""))) {
+                                try { historyEntry.put("uri", uri); } catch (Exception ignored) { }
+                            }
+                        }
+                    } else {
+                        musicTrashUris.add(uri);
+                        musicMetadata.put(uri, recovered.get(uri));
+                    }
+                    restored++;
+                }
+                if (restored == 0) return;
+                if (!persistMusicPlaylist()) {
+                    snapshot.restore();
+                    setMusicStatus("Um arquivo da lixeira foi recuperado, mas o índice não pôde ser salvo. Ele será verificado novamente.");
+                    return;
+                }
+                if (activeTrackMovedToTrash) {
+                    stopMusicPlayerOnly();
+                    getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
+                        .remove("session_uri").remove("session_position").remove("session_playing")
+                        .remove("session_queue").apply();
+                }
+                setMusicStatus(restored + " arquivo(s) recuperado(s) na lixeira após uma interrupção.");
+                if (panelOpen) renderMusicPlaylist();
             });
         });
     }
@@ -1426,6 +2163,7 @@ public class FloatingPlayerService extends Service {
             if (serviceDestroyed) return;
             handler.post(() -> {
                 lyricsScanRunning = false;
+                MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                 java.util.Iterator<String> checkedKeys = checkedUpdates.keys();
                 while (checkedKeys.hasNext()) {
                     String key = checkedKeys.next();
@@ -1436,7 +2174,12 @@ public class FloatingPlayerService extends Service {
                     String existing = trackLyrics.get(uri);
                     if (existing == null || existing.trim().isEmpty()) trackLyrics.put(uri, found.get(uri));
                 }
-                persistMusicPlaylist();
+                if (!persistMusicPlaylist()) {
+                    snapshot.restore();
+                    lyricsScanRunning = false;
+                    setMusicStatus("Não foi possível salvar as letras encontradas. A biblioteca anterior foi preservada.");
+                    return;
+                }
                 if (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
                     String current = musicUris.get(currentMusicIndex);
                     if (found.containsKey(current)) {
@@ -1815,24 +2558,32 @@ public class FloatingPlayerService extends Service {
         fields.addView(title);
         fields.addView(artist);
         fields.addView(album);
-        new AlertDialog.Builder(this)
+        AlertDialog metadataDialog = new AlertDialog.Builder(this)
             .setTitle("Editar informações da música")
             .setView(fields)
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Salvar", (dialog, which) -> {
+                MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                 try {
                     current.put("title", title.getText().toString().trim());
                     current.put("artist", artist.getText().toString().trim());
                     current.put("album", album.getText().toString().trim());
                     musicMetadata.put(uri, current);
                     lyricLookupChecked.remove(uri);
-                    persistMusicPlaylist();
+                    if (!persistMusicPlaylist()) {
+                        snapshot.restore();
+                        setMusicStatus("Não foi possível salvar os metadados. Os dados anteriores foram preservados.");
+                        return;
+                    }
                     renderMusicPlaylist();
                     scanExistingTracksForEmbeddedLyrics();
-                } catch (Exception ignored) {
+                } catch (Exception error) {
+                    snapshot.restore();
                     setMusicStatus("Não foi possível salvar os metadados.");
+                    android.util.Log.e("SOUNDIFY_METADATA", "Falha ao salvar metadados", error);
                 }
-            }).show();
+            }).create();
+        showPlayerDialog(metadataDialog);
     }
 
     private String musicDisplayName(String uriString) {
@@ -1864,7 +2615,7 @@ public class FloatingPlayerService extends Service {
         if (playlistContainer == null) return;
         playlistContainer.removeAllViews();
         if (musicUris.isEmpty()) {
-            TextView empty = text("Sua lista está vazia. Toque em Adicionar músicas.", 11, Color.rgb(145, 166, 194), false);
+            TextView empty = text("Sua lista está vazia. Toque em Adicionar músicas.", 11, Color.rgb(166, 157, 140), false);
             empty.setPadding(dp(8), dp(14), dp(8), dp(14));
             playlistContainer.addView(empty);
             return;
@@ -1917,38 +2668,50 @@ public class FloatingPlayerService extends Service {
                 + metadata.optString("album", "") + " " + musicDisplayName(uri)).toLowerCase(java.util.Locale.ROOT);
             if (!musicSearchQuery.isEmpty() && !searchable.contains(musicSearchQuery)) continue;
             visibleTracks++;
-            String artist = metadata.optString("artist", "");
+            String artist = metadata.optString("artist", "").trim();
+            String album = metadata.optString("album", "").trim();
             String duration = formatTrackDuration(metadata.optString("duration", ""));
-            String subtitle = artist.isEmpty() ? duration : artist + (duration.isEmpty() ? "" : "  •  " + duration);
-            String label = (index == currentMusicIndex ? "♫  " : "♪  ") + trackTitle(uri);
+            StringBuilder subtitleBuilder = new StringBuilder();
+            if (!artist.isEmpty()) subtitleBuilder.append(artist);
+            if (!album.isEmpty() && !album.equalsIgnoreCase(artist)) {
+                if (subtitleBuilder.length() > 0) subtitleBuilder.append("  •  ");
+                subtitleBuilder.append(album);
+            }
+            if (!duration.isEmpty()) {
+                if (subtitleBuilder.length() > 0) subtitleBuilder.append("  •  ");
+                subtitleBuilder.append(duration);
+            }
+            String subtitle = subtitleBuilder.toString();
+            String label = trackTitle(uri);
             if (!subtitle.isEmpty()) label += "\n" + subtitle;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(dp(7), dp(4), dp(8), dp(4));
-            item.setBackground(background(Color.rgb(14, 27, 45), Color.rgb(37, 57, 82), 10));
+            item.setBackground(background(Color.rgb(24, 23, 20), Color.rgb(63, 38, 46), 10));
             ImageView cover = new ImageView(this);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(dp(44), dp(44));
+            LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(dp(54), dp(54));
             coverParams.rightMargin = dp(9);
             String coverPath = metadata.optString("coverPath", "");
             if (!coverPath.isEmpty()) {
                 BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inSampleSize = 4;
+                options.inSampleSize = 2;
                 android.graphics.Bitmap bitmap = BitmapFactory.decodeFile(coverPath, options);
                 if (bitmap != null) cover.setImageBitmap(bitmap);
             }
             if (cover.getDrawable() == null) {
                 cover.setImageResource(android.R.drawable.ic_media_play);
-                cover.setBackgroundColor(Color.rgb(24, 43, 66));
+                cover.setBackgroundColor(Color.rgb(31, 28, 21));
             }
             item.addView(cover, coverParams);
-            TextView itemText = text(label, 12, index == currentMusicIndex ? Color.rgb(103, 232, 249) : Color.WHITE, index == currentMusicIndex);
+            TextView itemText = text(label + (subtitle.isEmpty() ? "" : "\n" + subtitle), 12, index == currentMusicIndex ? Color.rgb(255, 111, 130) : Color.WHITE, index == currentMusicIndex);
             itemText.setGravity(Gravity.CENTER_VERTICAL);
             itemText.setMaxLines(2);
+            itemText.setEllipsize(android.text.TextUtils.TruncateAt.END);
             item.addView(itemText, new LinearLayout.LayoutParams(0, -1, 1));
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, dp(58));
-            itemParams.bottomMargin = dp(6);
+            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, dp(70));
+            itemParams.bottomMargin = dp(7);
             playlistContainer.addView(item, itemParams);
             item.setOnClickListener(v -> {
                 playbackQueue.clear();
@@ -1956,32 +2719,50 @@ public class FloatingPlayerService extends Service {
                 playMusic(index);
             });
             item.setOnLongClickListener(v -> {
-                showTrackOptions(index);
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                showTrackOptionsForUri(uri);
                 return true;
             });
         }
         if (visibleTracks == 0) {
             TextView empty = text(musicSearchQuery.isEmpty()
                 ? "Sua biblioteca está vazia. Adicione uma música para começar."
-                : "Nenhum resultado para essa pesquisa.", 11, Color.rgb(145, 166, 194), false);
+                : "Nenhum resultado para essa pesquisa.", 11, Color.rgb(166, 157, 140), false);
             empty.setPadding(dp(8), dp(14), dp(8), dp(14));
             playlistContainer.addView(empty);
         }
     }
 
-    private void showTrackOptions(int index) {
-        if (index < 0 || index >= musicUris.size()) return;
-        new AlertDialog.Builder(this)
-            .setTitle(trackTitle(musicUris.get(index)))
-            .setItems(new String[]{"Editar informações", "Selecionar capa pela galeria",
-                "Adicionar/remover dos favoritos", "Adicionar a uma playlist", "Mover para a lixeira"}, (dialog, choice) -> {
-                String uri = musicUris.get(index);
-                if (choice == 0) showEditMusicMetadata(index);
-                else if (choice == 1) requestMusicCover(uri);
-                else if (choice == 2) toggleFavorite(uri);
-                else if (choice == 3) showAddTrackToPlaylist(uri);
-                else moveTrackToTrash(index);
-            }).show();
+    private void showTrackOptionsForUri(String uri) {
+        if (uri == null || !musicUris.contains(uri)) return;
+        try {
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(trackTitle(uri))
+                .setItems(new String[]{"Editar informações", "Selecionar capa pela galeria",
+                    "Adicionar/remover dos favoritos", "Adicionar a uma playlist", "Mover para a lixeira"},
+                    (d, choice) -> {
+                        int currentIndex = musicUris.indexOf(uri);
+                        if (currentIndex < 0) {
+                            setMusicStatus("Essa música não está mais na biblioteca.");
+                            return;
+                        }
+                        try {
+                            if (choice == 0) showEditMusicMetadata(currentIndex);
+                            else if (choice == 1) requestMusicCover(uri);
+                            else if (choice == 2) toggleFavorite(uri);
+                            else if (choice == 3) showAddTrackToPlaylist(uri);
+                            else if (choice == 4) moveTrackToTrash(currentIndex);
+                        } catch (RuntimeException error) {
+                            setMusicStatus("Não foi possível executar essa opção. A biblioteca foi preservada.");
+                            android.util.Log.e("SOUNDIFY_LIBRARY", "Falha nas opções da faixa", error);
+                        }
+                    })
+                .setNegativeButton("Cancelar", null).create();
+            showPlayerDialog(dialog);
+        } catch (RuntimeException error) {
+            setMusicStatus("Não foi possível abrir as opções da música. Tente novamente.");
+            android.util.Log.e("SOUNDIFY_LIBRARY", "Falha ao abrir opções da faixa", error);
+        }
     }
 
     private File fileFromMusicUri(String uri) {
@@ -2015,69 +2796,95 @@ public class FloatingPlayerService extends Service {
 
     private void moveTrackToTrash(int index) {
         if (index < 0 || index >= musicUris.size()) return;
-        try {
-            String oldUri = musicUris.get(index);
-            File source = fileFromMusicUri(oldUri);
-            File trashDirectory = new File(getFilesDir(), "music-trash");
-            File destination = source == null ? null : uniqueMusicDestination(trashDirectory, source.getName());
-            if (!moveFileSafely(source, destination)) {
-                setMusicStatus("Não foi possível mover a música para a lixeira. O arquivo foi mantido na biblioteca.");
-                return;
-            }
-            boolean removedCurrentTrack = currentMusicIndex == index;
-            if (removedCurrentTrack) {
-                stopMusicPlayerOnly();
-                getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
-                    .remove("session_uri").remove("session_position").remove("session_playing")
-                    .remove("session_queue").apply();
-            }
-            String newUri = Uri.fromFile(destination).toString();
-            musicUris.remove(index);
-            musicTrashUris.add(newUri);
-            // Mantém o histórico ligado ao arquivo mesmo enquanto ele está na lixeira.
-            for (JSONObject historyEntry : playbackHistory) {
-                if (oldUri.equals(historyEntry.optString("uri", ""))) {
-                    try { historyEntry.put("uri", newUri); } catch (Exception ignored) { }
-                }
-            }
-            favoriteMusicUris.remove(oldUri);
-            for (ArrayList<String> tracks : musicPlaylists.values()) tracks.remove(oldUri);
-            playbackQueue.remove(oldUri);
-            String savedLyrics = trackLyrics.remove(oldUri);
-            if (savedLyrics != null) trackLyrics.put(newUri, savedLyrics);
-            JSONObject metadata = musicMetadata.remove(oldUri);
-            if (metadata != null) musicMetadata.put(newUri, metadata);
-            if (currentMusicIndex > index) currentMusicIndex--;
-            else if (currentMusicIndex == index) currentMusicIndex = -1;
-            persistMusicPlaylist();
-            renderMusicPlaylist();
-            updateMusicControls("Música movida para a lixeira. Você pode restaurá-la depois.");
-            updateForegroundMusicNotification();
-        } catch (RuntimeException error) {
-            setMusicStatus("A lixeira não conseguiu mover essa música. A biblioteca foi preservada.");
+        String oldUri = musicUris.get(index);
+        File source = fileFromMusicUri(oldUri);
+        File trashDirectory = new File(getFilesDir(), "music-trash");
+        File destination = source == null ? null : uniqueMusicDestination(trashDirectory, source.getName());
+        if (!moveFileSafely(source, destination)) {
+            setMusicStatus("Não foi possível mover a música para a lixeira. O arquivo foi mantido na biblioteca.");
+            return;
         }
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+        String newUri = Uri.fromFile(destination).toString();
+        boolean removedCurrentTrack = currentMusicIndex == index;
+        musicUris.remove(index);
+        musicTrashUris.add(newUri);
+        for (JSONObject historyEntry : playbackHistory) {
+            if (oldUri.equals(historyEntry.optString("uri", ""))) {
+                try { historyEntry.put("uri", newUri); } catch (Exception ignored) { }
+            }
+        }
+        // Keep favorite membership linked to the trashed URI so restoring the file
+        // restores its favorite state instead of silently losing the user's choice.
+        if (favoriteMusicUris.remove(oldUri)) favoriteMusicUris.add(newUri);
+        for (ArrayList<String> tracks : musicPlaylists.values()) {
+            for (int i = 0; i < tracks.size(); i++) if (oldUri.equals(tracks.get(i))) tracks.set(i, newUri);
+        }
+        for (int i = 0; i < playbackQueue.size(); i++) {
+            if (oldUri.equals(playbackQueue.get(i))) playbackQueue.set(i, newUri);
+        }
+        String savedLyrics = trackLyrics.remove(oldUri);
+        if (savedLyrics != null) trackLyrics.put(newUri, savedLyrics);
+        JSONObject metadata = musicMetadata.remove(oldUri);
+        if (metadata != null) musicMetadata.put(newUri, metadata);
+        if (currentMusicIndex > index) currentMusicIndex--;
+        else if (removedCurrentTrack) currentMusicIndex = -1;
+        if (!persistMusicPlaylist()) {
+            snapshot.restore();
+            if (!moveFileSafely(destination, source)) {
+                android.util.Log.e("SOUNDIFY_TRASH", "Falha ao reverter movimentação após erro de persistência: " + oldUri);
+            }
+            setMusicStatus("Não foi possível salvar a alteração. A música continua na biblioteca.");
+            return;
+        }
+        if (removedCurrentTrack) {
+            stopMusicPlayerOnly();
+            getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
+                .remove("session_uri").remove("session_position").remove("session_playing")
+                .remove("session_queue").apply();
+        }
+        renderMusicPlaylist();
+        updateMusicControls("Música movida para a lixeira. Você pode restaurá-la depois.");
+        updateForegroundMusicNotification();
     }
 
     private void showMusicTrash() {
         try {
             ArrayList<String> snapshot = new ArrayList<>(musicTrashUris);
             if (snapshot.isEmpty()) {
-                new AlertDialog.Builder(this).setTitle("Lixeira").setMessage("A lixeira está vazia.")
-                    .setPositiveButton("Fechar", null).show();
+                AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("Lixeira")
+                    .setMessage("A lixeira está vazia.")
+                    .setPositiveButton("Fechar", null)
+                    .create();
+                showPlayerDialog(dialog);
                 return;
             }
-            String[] labels = new String[snapshot.size()];
-            for (int i = 0; i < snapshot.size(); i++) {
-                String uri = snapshot.get(i);
+            ArrayList<String> visibleUris = new ArrayList<>();
+            ArrayList<String> visibleLabels = new ArrayList<>();
+            for (String uri : snapshot) {
+                if (uri == null || !musicTrashUris.contains(uri)) continue;
                 String title = metadataFor(uri).optString("title", "");
                 if (title == null || title.trim().isEmpty()) title = musicDisplayName(uri);
-                labels[i] = title + "  •  Restaurar ou excluir";
+                visibleUris.add(uri);
+                visibleLabels.add(title + "  •  Restaurar ou excluir");
             }
-            new AlertDialog.Builder(this).setTitle("Lixeira do SOUNDIFY")
-                .setItems(labels, (dialog, index) -> {
-                    if (index >= 0 && index < snapshot.size()) showTrashItemActions(snapshot.get(index));
-                }).setNegativeButton("Fechar", null).show();
+            if (visibleUris.isEmpty()) {
+                setMusicStatus("A lixeira está vazia.");
+                return;
+            }
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Lixeira do SOUNDIFY")
+                .setItems(visibleLabels.toArray(new String[0]), (d, index) -> {
+                    if (index >= 0 && index < visibleUris.size()) {
+                        showTrashItemActions(visibleUris.get(index));
+                    }
+                })
+                .setNegativeButton("Fechar", null)
+                .create();
+            showPlayerDialog(dialog);
         } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_TRASH", "Falha ao abrir a lixeira", error);
             setMusicStatus("Não foi possível abrir a lixeira. Tente novamente.");
         }
     }
@@ -2085,141 +2892,217 @@ public class FloatingPlayerService extends Service {
     private void showTrashItemActions(String uri) {
         if (uri == null || !musicTrashUris.contains(uri)) return;
         try {
-            new AlertDialog.Builder(this)
+            AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Item da lixeira")
-                .setItems(new String[]{"Restaurar para a biblioteca", "Excluir permanentemente"}, (dialog, choice) -> {
+                .setItems(new String[]{"Restaurar para a biblioteca", "Excluir permanentemente"}, (d, choice) -> {
                     if (!musicTrashUris.contains(uri)) return;
                     if (choice == 0) restoreTrashItem(uri);
-                    else confirmPermanentDelete(uri);
-                }).show();
+                    else if (choice == 1) confirmPermanentDelete(uri);
+                })
+                .setNegativeButton("Cancelar", null)
+                .create();
+            showPlayerDialog(dialog);
         } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_TRASH", "Falha ao abrir ações da lixeira", error);
             setMusicStatus("Não foi possível abrir as ações deste item.");
         }
     }
 
     private String restoreTrashItem(String uri) {
-        int index = musicTrashUris.indexOf(uri);
-        if (index < 0) return null;
-        try {
-            File source = fileFromMusicUri(uri);
-            File library = new File(getFilesDir(), "music-library");
-            File destination = source == null ? null : uniqueMusicDestination(library, source.getName());
-            if (!moveFileSafely(source, destination)) {
-                setMusicStatus("Não foi possível restaurar o arquivo. Ele continua na lixeira.");
-                return null;
-            }
-            String newUri = Uri.fromFile(destination).toString();
-            musicTrashUris.remove(uri);
-            musicUris.add(newUri);
-            for (ArrayList<String> tracks : musicPlaylists.values()) {
-                for (int i = 0; i < tracks.size(); i++) if (uri.equals(tracks.get(i))) tracks.set(i, newUri);
-            }
-            if (favoriteMusicUris.remove(uri)) favoriteMusicUris.add(newUri);
-            String savedLyrics = trackLyrics.remove(uri);
-            if (savedLyrics != null) trackLyrics.put(newUri, savedLyrics);
-            JSONObject metadata = musicMetadata.remove(uri);
-            if (metadata != null) musicMetadata.put(newUri, metadata);
-            for (JSONObject historyEntry : playbackHistory) {
-                if (uri.equals(historyEntry.optString("uri", ""))) {
-                    try { historyEntry.put("uri", newUri); } catch (Exception ignored) { }
-                }
-            }
-            persistMusicPlaylist();
-            renderMusicPlaylist();
-            setMusicStatus("Música restaurada para a biblioteca.");
-            return newUri;
-        } catch (RuntimeException error) {
-            setMusicStatus("Não foi possível restaurar esse item. Ele continua na lixeira.");
+        if (uri == null || !musicTrashUris.contains(uri)) return null;
+        File source = fileFromMusicUri(uri);
+        File library = new File(getFilesDir(), "music-library");
+        File destination = source == null ? null : uniqueMusicDestination(library, source.getName());
+        if (!moveFileSafely(source, destination)) {
+            setMusicStatus("Não foi possível restaurar o arquivo. Ele continua na lixeira.");
             return null;
         }
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+        String newUri = Uri.fromFile(destination).toString();
+        musicTrashUris.remove(uri);
+        musicUris.add(newUri);
+        for (ArrayList<String> tracks : musicPlaylists.values()) {
+            for (int i = 0; i < tracks.size(); i++) if (uri.equals(tracks.get(i))) tracks.set(i, newUri);
+        }
+        if (favoriteMusicUris.remove(uri)) favoriteMusicUris.add(newUri);
+        for (int i = 0; i < playbackQueue.size(); i++) {
+            if (uri.equals(playbackQueue.get(i))) playbackQueue.set(i, newUri);
+        }
+        String savedLyrics = trackLyrics.remove(uri);
+        if (savedLyrics != null) trackLyrics.put(newUri, savedLyrics);
+        JSONObject metadata = musicMetadata.remove(uri);
+        if (metadata != null) musicMetadata.put(newUri, metadata);
+        for (JSONObject historyEntry : playbackHistory) {
+            if (uri.equals(historyEntry.optString("uri", ""))) {
+                try { historyEntry.put("uri", newUri); } catch (Exception ignored) { }
+            }
+        }
+        if (!persistMusicPlaylist()) {
+            snapshot.restore();
+            if (!moveFileSafely(destination, source)) {
+                android.util.Log.e("SOUNDIFY_TRASH", "Falha ao reverter restauração após erro de persistência: " + uri);
+            }
+            setMusicStatus("Não foi possível salvar a restauração. O arquivo continua na lixeira.");
+            return null;
+        }
+        renderMusicPlaylist();
+        setMusicStatus("Música restaurada para a biblioteca.");
+        return newUri;
     }
 
     private void confirmPermanentDelete(String uri) {
         if (uri == null || !musicTrashUris.contains(uri)) return;
         try {
-            new AlertDialog.Builder(this)
+            AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Excluir permanentemente?")
                 .setMessage("O arquivo será apagado do armazenamento privado do SOUNDIFY e não poderá ser restaurado.")
                 .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Excluir", (dialog, which) -> deleteTrashItem(uri)).show();
+                .setPositiveButton("Excluir", (d, which) -> deleteTrashItem(uri))
+                .create();
+            showPlayerDialog(dialog);
         } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_TRASH", "Falha ao confirmar exclusão", error);
             setMusicStatus("Não foi possível confirmar a exclusão.");
         }
     }
 
     private void deleteTrashItem(String uri) {
         if (uri == null || !musicTrashUris.contains(uri)) return;
-        try {
-            File file = fileFromMusicUri(uri);
-            if (file == null || !file.isFile() || !file.delete()) {
-                setMusicStatus("Não foi possível excluir o arquivo. Ele permanece na lixeira.");
-                return;
-            }
-            JSONObject metadata = musicMetadata.remove(uri);
-            if (metadata != null) {
-                String coverPath = metadata.optString("coverPath", "");
-                if (!coverPath.isEmpty()) {
-                    File cover = new File(coverPath);
-                    if (cover.isFile()) cover.delete();
-                }
-            }
-            musicTrashUris.remove(uri);
-            favoriteMusicUris.remove(uri);
-            trackLyrics.remove(uri);
-            for (ArrayList<String> tracks : musicPlaylists.values()) tracks.remove(uri);
-            persistMusicPlaylist();
-            setMusicStatus("Arquivo excluído permanentemente.");
-        } catch (RuntimeException error) {
-            setMusicStatus("Ocorreu um erro ao excluir. O item foi mantido na lixeira sempre que possível.");
+        File file = fileFromMusicUri(uri);
+        if (file == null || !file.isFile()) {
+            setMusicStatus("O arquivo não está disponível para exclusão. O item permanece na lixeira.");
+            return;
         }
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+        JSONObject metadata = musicMetadata.get(uri);
+        String coverPath = metadata == null ? "" : metadata.optString("coverPath", "");
+        musicTrashUris.remove(uri);
+        musicMetadata.remove(uri);
+        favoriteMusicUris.remove(uri);
+        trackLyrics.remove(uri);
+        playbackQueue.remove(uri);
+        for (ArrayList<String> tracks : musicPlaylists.values()) tracks.remove(uri);
+        for (int i = playbackHistory.size() - 1; i >= 0; i--) {
+            if (uri.equals(playbackHistory.get(i).optString("uri", ""))) playbackHistory.remove(i);
+        }
+        if (!persistMusicPlaylist()) {
+            snapshot.restore();
+            setMusicStatus("Não foi possível registrar a exclusão. O arquivo continua na lixeira.");
+            return;
+        }
+        if (!file.delete()) {
+            snapshot.restore();
+            if (!persistMusicPlaylist()) {
+                android.util.Log.e("SOUNDIFY_TRASH", "Falha ao restaurar índice após erro de exclusão: " + uri);
+            }
+            setMusicStatus("O Android não permitiu excluir o arquivo. O item foi restaurado à lixeira.");
+            return;
+        }
+        if (!coverPath.isEmpty()) {
+            File cover = new File(coverPath);
+            if (cover.isFile()) cover.delete();
+        }
+        setMusicStatus("Arquivo excluído permanentemente.");
+        if (panelOpen) renderMusicPlaylist();
     }
 
     private void showPlaylistsDialog() {
-        ArrayList<String> names = new ArrayList<>(musicPlaylists.keySet());
-        ArrayList<String> options = new ArrayList<>(names);
-        options.add("＋ Criar playlist");
-        if (options.size() == 1) {
-            new AlertDialog.Builder(this).setTitle("Playlists")
-                .setItems(options.toArray(new String[0]), (dialog, which) -> createMusicPlaylist()).show();
-            return;
+        try {
+            ArrayList<String> names = new ArrayList<>(musicPlaylists.keySet());
+            ArrayList<String> options = new ArrayList<>(names);
+            options.add("＋ Criar playlist");
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(names.isEmpty() ? "Playlists" : "Suas playlists")
+                .setItems(options.toArray(new String[0]), (d, which) -> {
+                    if (which == names.size()) createMusicPlaylist();
+                    else if (which >= 0 && which < names.size()) showPlaylistActions(names.get(which));
+                }).setNegativeButton("Fechar", null).create();
+            showPlayerDialog(dialog);
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao abrir playlists", error);
+            setMusicStatus("Não foi possível abrir suas playlists.");
         }
-        new AlertDialog.Builder(this).setTitle("Suas playlists")
-            .setItems(options.toArray(new String[0]), (dialog, which) -> {
-                if (which == names.size()) createMusicPlaylist();
-                else showPlaylistActions(names.get(which));
-            }).setNegativeButton("Fechar", null).show();
     }
 
     private void createMusicPlaylist() {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("Nome da playlist");
-        new AlertDialog.Builder(this).setTitle("Criar playlist").setView(input)
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setFilters(new android.text.InputFilter[]{
+            new android.text.InputFilter.LengthFilter(48)
+        });
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Nova playlist")
+            .setMessage("Dê um nome para sua coleção.")
+            .setView(input)
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Criar", (dialog, which) -> {
-                String name = input.getText().toString().trim();
-                if (name.isEmpty() || musicPlaylists.containsKey(name)) {
-                    setMusicStatus("Nome vazio ou já utilizado.");
+            .setPositiveButton("Criar playlist", null)
+            .create();
+
+        dialog.setOnShowListener(ignored -> {
+            Button confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            confirm.setOnClickListener(view -> {
+                String name = input.getText() == null ? "" : input.getText().toString().trim();
+                if (name.isEmpty()) {
+                    input.setError("Digite um nome.");
                     return;
                 }
-                musicPlaylists.put(name, new ArrayList<>());
-                persistMusicCollections();
-                setMusicStatus("Playlist criada: " + name);
-                if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
-                    buildPlaylistsModule();
-                } else showPlaylistsDialog();
-            }).show();
+                if (name.length() > 48) {
+                    input.setError("Use até 48 caracteres.");
+                    return;
+                }
+                for (String existing : musicPlaylists.keySet()) {
+                    if (existing.equalsIgnoreCase(name)) {
+                        input.setError("Já existe uma playlist com esse nome.");
+                        return;
+                    }
+                }
+                try {
+                    musicPlaylists.put(name, new ArrayList<>());
+                    if (!persistMusicCollections()) {
+                        musicPlaylists.remove(name);
+                        input.setError("Não foi possível gravar a playlist. Seus dados anteriores foram mantidos.");
+                        return;
+                    }
+                    setMusicStatus("Playlist criada: " + name);
+                    dialog.dismiss();
+                    if (playerModuleScreen != null
+                            && playerModuleScreen.getVisibility() == View.VISIBLE) {
+                        buildPlaylistsModule();
+                    } else if (playerLibraryScreen != null
+                            && playerLibraryScreen.getVisibility() == View.VISIBLE) {
+                        renderMusicPlaylist();
+                    }
+                    Toast.makeText(this, "Playlist criada com sucesso.", Toast.LENGTH_SHORT).show();
+                } catch (Exception error) {
+                    android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao criar playlist", error);
+                    input.setError("Não foi possível salvar. Tente novamente.");
+                    setMusicStatus("Falha ao criar playlist: " + error.getMessage());
+                }
+            });
+        });
+        showPlayerDialog(dialog);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        input.requestFocus();
     }
 
     private void showPlaylistActions(String name) {
-        new AlertDialog.Builder(this).setTitle(name)
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(name)
             .setItems(new String[]{"Abrir/reproduzir", "Adicionar músicas da biblioteca",
-                "Renomear", "Excluir playlist"}, (dialog, which) -> {
+                "Renomear", "Excluir playlist"}, (d, which) -> {
                 if (which == 0) playMusicPlaylist(name);
                 else if (which == 1) showPlaylistTrackPicker(name);
                 else if (which == 2) renameMusicPlaylist(name);
-                else confirmDeleteMusicPlaylist(name);
-            }).show();
+                else if (which == 3) confirmDeleteMusicPlaylist(name);
+            }).setNegativeButton("Fechar", null).create();
+        showPlayerDialog(dialog);
     }
 
     private void playMusicPlaylist(String name) {
@@ -2238,92 +3121,193 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaylistTrackPicker(String name) {
-        ArrayList<Integer> indices = new ArrayList<>();
-        ArrayList<String> labels = new ArrayList<>();
-        for (int i = 0; i < musicUris.size(); i++) {
-            indices.add(i);
-            labels.add(trackTitle(musicUris.get(i)) + (musicPlaylists.get(name).contains(musicUris.get(i)) ? "  ✓" : ""));
-        }
-        if (labels.isEmpty()) {
-            setMusicStatus("Adicione músicas à biblioteca primeiro.");
-            return;
-        }
-        boolean[] selected = new boolean[indices.size()];
-        ArrayList<Integer> chosen = new ArrayList<>();
-        for (int i = 0; i < indices.size(); i++) {
-            if (musicPlaylists.get(name).contains(musicUris.get(i))) {
-                selected[i] = true;
-                chosen.add(i);
+        try {
+            ArrayList<String> tracks = musicPlaylists.get(name);
+            if (tracks == null) {
+                setMusicStatus("Esta playlist não está mais disponível. Atualize a lista e tente novamente.");
+                return;
             }
+            final ArrayList<String> librarySnapshot = new ArrayList<>(musicUris);
+            if (librarySnapshot.isEmpty()) {
+                setMusicStatus("Adicione músicas à biblioteca primeiro.");
+                return;
+            }
+
+            final ArrayList<String> labels = new ArrayList<>();
+            final boolean[] selected = new boolean[librarySnapshot.size()];
+            for (int i = 0; i < librarySnapshot.size(); i++) {
+                String uri = librarySnapshot.get(i);
+                labels.add(trackTitle(uri) + (tracks.contains(uri) ? "  ✓" : ""));
+                selected[i] = tracks.contains(uri);
+            }
+
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Músicas de " + name)
+                .setMultiChoiceItems(labels.toArray(new String[0]), selected, (d, which, checked) -> {
+                    if (which >= 0 && which < selected.length) selected[which] = checked;
+                })
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Salvar", (d, which) -> {
+                    ArrayList<String> currentTracks = musicPlaylists.get(name);
+                    if (currentTracks == null) {
+                        setMusicStatus("A playlist foi removida antes de salvar.");
+                        return;
+                    }
+                    ArrayList<String> previous = new ArrayList<>(currentTracks);
+                    ArrayList<String> updated = new ArrayList<>();
+                    for (int i = 0; i < librarySnapshot.size(); i++) {
+                        String uri = librarySnapshot.get(i);
+                        if (selected[i] && musicUris.contains(uri) && !updated.contains(uri)) updated.add(uri);
+                    }
+                    currentTracks.clear();
+                    currentTracks.addAll(updated);
+                    if (!persistMusicCollections()) {
+                        currentTracks.clear();
+                        currentTracks.addAll(previous);
+                        setMusicStatus("Falha ao salvar. A playlist anterior foi preservada.");
+                        return;
+                    }
+                    setMusicStatus("Playlist atualizada: " + name);
+                    if (panelOpen) renderMusicPlaylist();
+                    if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
+                        buildPlaylistsModule();
+                    }
+                })
+                .create();
+            showPlayerDialog(dialog);
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao abrir seletor de músicas", error);
+            setMusicStatus("Não foi possível abrir as músicas da biblioteca.");
         }
-        new AlertDialog.Builder(this).setTitle("Músicas de " + name)
-            .setMultiChoiceItems(labels.toArray(new String[0]), selected, (dialog, which, checked) -> {
-                if (checked && !chosen.contains(which)) chosen.add(which);
-                else if (!checked) chosen.remove(Integer.valueOf(which));
-            }).setNegativeButton("Cancelar", null)
-            .setPositiveButton("Salvar", (dialog, which) -> {
-                ArrayList<String> tracks = musicPlaylists.get(name);
-                tracks.clear();
-                for (int selectedIndex : chosen) tracks.add(musicUris.get(indices.get(selectedIndex)));
-                persistMusicCollections();
-                setMusicStatus("Playlist atualizada: " + name);
-            }).show();
     }
 
     private void showAddTrackToPlaylist(String uri) {
+        if (uri == null || !musicUris.contains(uri)) {
+            setMusicStatus("Esta música não está mais disponível na biblioteca.");
+            return;
+        }
         if (musicPlaylists.isEmpty()) {
             createMusicPlaylist();
             return;
         }
         ArrayList<String> names = new ArrayList<>(musicPlaylists.keySet());
-        new AlertDialog.Builder(this).setTitle("Adicionar a uma playlist")
-            .setItems(names.toArray(new String[0]), (dialog, which) -> {
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Adicionar a uma playlist")
+            .setItems(names.toArray(new String[0]), (d, which) -> {
+                if (which < 0 || which >= names.size()) return;
                 ArrayList<String> tracks = musicPlaylists.get(names.get(which));
-                if (!tracks.contains(uri)) tracks.add(uri);
-                persistMusicCollections();
+                if (tracks == null) return;
+                boolean added = !tracks.contains(uri);
+                if (added) tracks.add(uri);
+                if (!persistMusicCollections()) {
+                    if (added) tracks.remove(uri);
+                    setMusicStatus("Falha ao salvar. A playlist anterior foi preservada.");
+                    return;
+                }
                 setMusicStatus("Adicionada a " + names.get(which));
-            }).show();
+            }).setNegativeButton("Cancelar", null).create();
+        showPlayerDialog(dialog);
     }
 
     private void renameMusicPlaylist(String oldName) {
+        if (oldName == null || !musicPlaylists.containsKey(oldName)
+                || musicPlaylists.get(oldName) == null) {
+            setMusicStatus("Esta playlist não está mais disponível.");
+            return;
+        }
         EditText input = new EditText(this);
         input.setSingleLine(true);
+        input.setFilters(new android.text.InputFilter[]{
+            new android.text.InputFilter.LengthFilter(48)
+        });
         input.setText(oldName);
-        new AlertDialog.Builder(this).setTitle("Renomear playlist").setView(input)
+        input.setSelection(input.getText().length());
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Renomear playlist").setView(input)
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Salvar", (dialog, which) -> {
-                String newName = input.getText().toString().trim();
-                if (newName.isEmpty() || (!newName.equals(oldName) && musicPlaylists.containsKey(newName))) {
-                    setMusicStatus("Nome vazio ou já utilizado.");
-                    return;
+            .setPositiveButton("Salvar", null)
+            .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String newName = input.getText() == null ? "" : input.getText().toString().trim();
+            boolean duplicate = false;
+            for (String existing : musicPlaylists.keySet()) {
+                if (!existing.equals(oldName) && existing.equalsIgnoreCase(newName)) {
+                    duplicate = true;
+                    break;
                 }
-                ArrayList<String> tracks = musicPlaylists.remove(oldName);
-                musicPlaylists.put(newName, tracks);
-                persistMusicCollections();
-                showPlaylistsDialog();
-            }).show();
+            }
+            if (newName.isEmpty() || duplicate) {
+                input.setError("Digite um nome válido e ainda não utilizado.");
+                return;
+            }
+            ArrayList<String> tracks = musicPlaylists.get(oldName);
+            if (tracks == null) {
+                setMusicStatus("Esta playlist não está mais disponível.");
+                dialog.dismiss();
+                return;
+            }
+            if (newName.equals(oldName)) {
+                dialog.dismiss();
+                return;
+            }
+            musicPlaylists.remove(oldName);
+            musicPlaylists.put(newName, tracks);
+            if (!persistMusicCollections()) {
+                musicPlaylists.remove(newName);
+                musicPlaylists.put(oldName, tracks);
+                setMusicStatus("Falha ao salvar o novo nome. A playlist foi restaurada.");
+                return;
+            }
+            dialog.dismiss();
+            setMusicStatus("Playlist renomeada para " + newName + ".");
+            showPlaylistsDialog();
+            if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
+                buildPlaylistsModule();
+            }
+        }));
+        showPlayerDialog(dialog);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        input.requestFocus();
     }
 
     private void confirmDeleteMusicPlaylist(String name) {
-        new AlertDialog.Builder(this).setTitle("Excluir playlist?")
+        if (name == null || !musicPlaylists.containsKey(name)) {
+            setMusicStatus("Esta playlist não está mais disponível.");
+            return;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Excluir playlist?")
             .setMessage("As músicas originais continuarão na biblioteca.")
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Excluir", (dialog, which) -> {
-                musicPlaylists.remove(name);
-                persistMusicCollections();
+            .setPositiveButton("Excluir", (d, which) -> {
+                ArrayList<String> removed = musicPlaylists.remove(name);
+                if (!persistMusicCollections()) {
+                    if (removed != null) musicPlaylists.put(name, removed);
+                    setMusicStatus("Falha ao excluir. A playlist foi restaurada.");
+                    return;
+                }
                 setMusicStatus("Playlist excluída.");
-            }).show();
+                if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) buildPlaylistsModule();
+            }).create();
+        showPlayerDialog(dialog);
     }
 
     private void toggleFavorite(String uri) {
-        if (favoriteMusicUris.contains(uri)) {
-            favoriteMusicUris.remove(uri);
-            setMusicStatus("Removida dos favoritos.");
-        } else {
-            favoriteMusicUris.add(uri);
-            setMusicStatus("Adicionada aos favoritos.");
+        if (uri == null || !musicUris.contains(uri)) {
+            setMusicStatus("Esta música não está mais disponível na biblioteca.");
+            return;
         }
-        persistMusicCollections();
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+        boolean removing = favoriteMusicUris.contains(uri);
+        if (removing) favoriteMusicUris.remove(uri);
+        else favoriteMusicUris.add(uri);
+        if (!persistMusicCollections()) {
+            snapshot.restore();
+            setMusicStatus("Não foi possível atualizar os favoritos. A lista anterior foi preservada.");
+            return;
+        }
+        setMusicStatus(removing ? "Removida dos favoritos." : "Adicionada aos favoritos.");
         renderMusicPlaylist();
     }
 
@@ -2400,15 +3384,22 @@ public class FloatingPlayerService extends Service {
         }
     }
 
-    private void saveEqualizerBand(short band, short level) {
-        if (musicEqualizer == null) return;
+    private boolean saveEqualizerBand(short band, short level) {
+        if (musicEqualizer == null) return false;
+        short previous;
         try {
+            previous = musicEqualizer.getBandLevel(band);
             musicEqualizer.setBandLevel(band, level);
             SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
             JSONObject levels = new JSONObject(prefs.getString("equalizer_levels", "{}"));
             levels.put(String.valueOf(band), level);
+            // SeekBar emits many progress callbacks; persist asynchronously to keep audio/UI smooth.
             prefs.edit().putString("equalizer_levels", levels.toString()).apply();
-        } catch (Exception ignored) { }
+            return true;
+        } catch (Exception error) {
+            android.util.Log.w("SOUNDIFY_EQ", "Falha ao salvar banda " + band, error);
+            return false;
+        }
     }
 
     private void applyEqualizerPreset(String preset) {
@@ -2424,14 +3415,23 @@ public class FloatingPlayerService extends Service {
             setMusicStatus("Perfil " + preset + " salvo. Será aplicado quando uma música iniciar.");
             return;
         }
+
+        short[] range;
+        short count = 0;
+        short[] previous = new short[0];
         try {
-            short[] range = musicEqualizer.getBandLevelRange();
-            short bandCount = musicEqualizer.getNumberOfBands();
-            if (range == null || range.length < 2 || bandCount <= 0 || range[1] < range[0]) {
+            range = musicEqualizer.getBandLevelRange();
+            count = musicEqualizer.getNumberOfBands();
+            if (range == null || range.length < 2 || count <= 0 || range[1] < range[0]) {
                 throw new IllegalStateException("Equalizador incompatível com este dispositivo.");
             }
+            previous = new short[count];
+            for (short band = 0; band < count; band++) {
+                previous[band] = musicEqualizer.getBandLevel(band);
+            }
+
             JSONObject saved = new JSONObject();
-            for (short band = 0; band < bandCount; band++) {
+            for (short band = 0; band < count; band++) {
                 int hz = Math.max(0, musicEqualizer.getCenterFreq(band) / 1000);
                 float db = 0f;
                 if ("Graves".equals(preset)) {
@@ -2443,19 +3443,30 @@ public class FloatingPlayerService extends Service {
                 } else if ("Clássico".equals(preset)) {
                     db = hz < 100 ? 2f : hz <= 500 ? 1f : hz >= 8000 ? 2f : 0f;
                 }
-                int requested = Math.round(db * 100f);
-                short level = (short) Math.max(range[0], Math.min(range[1], requested));
+                short level = (short) Math.max(range[0],
+                    Math.min(range[1], Math.round(db * 100f)));
                 musicEqualizer.setBandLevel(band, level);
                 saved.put(String.valueOf(band), level);
             }
-            prefs.edit().putString("equalizer_levels", saved.toString())
-                .putString("equalizer_preset", preset).apply();
+            // Commit only after every hardware band accepted the new preset.
+            if (!prefs.edit().putString("equalizer_levels", saved.toString())
+                    .putString("equalizer_preset", preset).commit()) {
+                throw new IllegalStateException("Não foi possível salvar o perfil.");
+            }
             setMusicStatus("Equalização aplicada: " + preset + ".");
             if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
                 buildEqualizerModule();
             }
         } catch (Exception error) {
-            setMusicStatus("O dispositivo não conseguiu aplicar esse perfil. Tente outro perfil.");
+            // Some Android audio-effect implementations fail on individual bands.
+            for (short band = 0; band < previous.length; band++) {
+                try { musicEqualizer.setBandLevel(band, previous[band]); }
+                catch (Exception rollbackError) {
+                    android.util.Log.w("SOUNDIFY_EQ", "Falha ao reverter banda " + band, rollbackError);
+                }
+            }
+            setMusicStatus("O dispositivo não conseguiu aplicar esse perfil. As configurações anteriores foram mantidas.");
+            android.util.Log.w("SOUNDIFY_EQ", "Falha ao aplicar perfil " + preset, error);
         }
     }
 
@@ -2464,11 +3475,11 @@ public class FloatingPlayerService extends Service {
         Button back = button("‹  Voltar à central");
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
         back.setOnClickListener(v -> showPlayerHome());
-        TextView heading = text("EQUALIZADOR DE ÁUDIO", 15, Color.rgb(103, 232, 249), true);
+        TextView heading = text("EQUALIZADOR DE ÁUDIO", 15, Color.rgb(255, 77, 98), true);
         playerModuleScreen.addView(heading, new LinearLayout.LayoutParams(-1, dp(42)));
         if (musicEqualizer == null) {
             TextView unavailable = text("Inicie uma música para ativar o equalizador real do Android. A quantidade de bandas depende do aparelho.", 12,
-                Color.rgb(190, 205, 225), false);
+                Color.rgb(166, 157, 140), false);
             unavailable.setPadding(dp(8), dp(10), dp(8), dp(10));
             playerModuleScreen.addView(unavailable);
             return;
@@ -2483,25 +3494,35 @@ public class FloatingPlayerService extends Service {
             }
         } catch (Exception unavailable) {
             TextView error = text("O equalizador deste aparelho não está disponível nesta sessão. Tente iniciar outra música.",
-                12, Color.rgb(190, 205, 225), false);
+                12, Color.rgb(166, 157, 140), false);
             playerModuleScreen.addView(error);
             return;
         }
         TextView info = text("Processamento aplicado à sessão de áudio atual • " + bandCount + " bandas disponíveis no dispositivo",
-            10, Color.rgb(160, 180, 205), false);
+            10, Color.rgb(166, 157, 140), false);
         playerModuleScreen.addView(info);
         Button presets = button("Escolher perfil de equalização");
         LinearLayout.LayoutParams presetParams = new LinearLayout.LayoutParams(-1, dp(42));
         presetParams.topMargin = dp(8);
         playerModuleScreen.addView(presets, presetParams);
-        presets.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Perfis de equalização")
-            .setItems(new String[]{"Flat", "Graves", "Vocal", "Agudos", "Clássico"},
-                (dialog, which) -> applyEqualizerPreset(new String[]{"Flat", "Graves", "Vocal", "Agudos", "Clássico"}[which]))
-            .show());
+        presets.setOnClickListener(v -> {
+            AlertDialog presetDialog = new AlertDialog.Builder(this)
+                .setTitle("Perfis de equalização")
+                .setItems(new String[]{"Flat", "Graves", "Vocal", "Agudos", "Clássico"},
+                    (dialog, which) -> applyEqualizerPreset(new String[]{"Flat", "Graves", "Vocal", "Agudos", "Clássico"}[which]))
+                .create();
+            showPlayerDialog(presetDialog);
+        });
         for (short band = 0; band < bandCount; band++) {
             final short bandIndex = band;
-            int frequencyHz = musicEqualizer.getCenterFreq(band) / 1000;
+            int frequencyHz = 0;
+            short currentLevel = 0;
+            try {
+                frequencyHz = Math.max(0, musicEqualizer.getCenterFreq(band) / 1000);
+                currentLevel = musicEqualizer.getBandLevel(band);
+            } catch (Exception bandError) {
+                android.util.Log.w("SOUNDIFY_EQ", "Banda " + band + " indisponível; usando leitura neutra.", bandError);
+            }
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -2510,17 +3531,20 @@ public class FloatingPlayerService extends Service {
             row.addView(frequency, new LinearLayout.LayoutParams(dp(58), dp(42)));
             SeekBar slider = new SeekBar(this);
             slider.setMax(range[1] - range[0]);
-            slider.setProgress(musicEqualizer.getBandLevel(band) - range[0]);
+            slider.setProgress(Math.max(0, Math.min(slider.getMax(), currentLevel - range[0])));
             row.addView(slider, new LinearLayout.LayoutParams(0, dp(42), 1));
             TextView value = text(String.format(java.util.Locale.US, "%.1f dB",
-                musicEqualizer.getBandLevel(band) / 100.0), 10, Color.rgb(103, 232, 249), true);
+                currentLevel / 100.0), 10, Color.rgb(255, 77, 98), true);
             row.addView(value, new LinearLayout.LayoutParams(dp(52), dp(42)));
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                     if (!fromUser || musicEqualizer == null) return;
                     short level = (short) (progress + range[0]);
-                    saveEqualizerBand(bandIndex, level);
-                    value.setText(String.format(java.util.Locale.US, "%.1f dB", level / 100.0));
+                    if (saveEqualizerBand(bandIndex, level)) {
+                        value.setText(String.format(java.util.Locale.US, "%.1f dB", level / 100.0));
+                    } else {
+                        setMusicStatus("Não foi possível alterar esta banda do equalizador.");
+                    }
                 }
                 @Override public void onStartTrackingTouch(SeekBar seekBar) { }
                 @Override public void onStopTrackingTouch(SeekBar seekBar) { }
@@ -2530,12 +3554,14 @@ public class FloatingPlayerService extends Service {
     }
 
     private void buildLyricsModule() {
+        playerModuleScreen.removeAllViews();
         Button back = button("‹  Voltar à central");
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
         back.setOnClickListener(v -> showPlayerHome());
 
-        TextView heading = text("AI LANGUAGE · LETRAS SINCRONIZADAS", 15, Color.rgb(103, 232, 249), true);
-        playerModuleScreen.addView(heading, new LinearLayout.LayoutParams(-1, dp(40)));
+        TextView heading = text("LETRAS SINCRONIZADAS", 15, Color.rgb(255, 77, 98), true);
+        playerModuleScreen.addView(heading, new LinearLayout.LayoutParams(-1, dp(36)));
+
         currentLyricsUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : null;
         lastRenderedLyricsUri = null;
@@ -2549,29 +3575,15 @@ public class FloatingPlayerService extends Service {
         lyricsTrackLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         playerModuleScreen.addView(lyricsTrackLabel, new LinearLayout.LayoutParams(-1, dp(30)));
 
-        LinearLayout modes = new LinearLayout(this);
-        modes.setOrientation(LinearLayout.HORIZONTAL);
-        lyricsOriginalTab = button("ORIGINAL");
-        lyricsPortugueseTab = button("PORTUGUÊS");
-        lyricsEnglishTab = button("ENGLISH");
-        LinearLayout.LayoutParams modeParams = new LinearLayout.LayoutParams(0, dp(42), 1);
-        modeParams.setMargins(dp(2), dp(3), dp(2), dp(5));
-        modes.addView(lyricsOriginalTab, new LinearLayout.LayoutParams(modeParams));
-        modes.addView(lyricsPortugueseTab, new LinearLayout.LayoutParams(modeParams));
-        modes.addView(lyricsEnglishTab, new LinearLayout.LayoutParams(modeParams));
-        playerModuleScreen.addView(modes);
-        lyricsOriginalTab.setOnClickListener(v -> selectLyricsLanguage("original"));
-        lyricsPortugueseTab.setOnClickListener(v -> selectLyricsLanguage("pt"));
-        lyricsEnglishTab.setOnClickListener(v -> selectLyricsLanguage("en"));
-        updateLyricsLanguageTabs();
         lyricsTimingLabel = text("00:00 / 00:00  ·  AGUARDANDO REPRODUÇÃO", 10,
-            Color.rgb(160, 190, 220), true);
+            Color.rgb(255, 150, 164), true);
         playerModuleScreen.addView(lyricsTimingLabel, new LinearLayout.LayoutParams(-1, dp(24)));
 
-        TextView captionLabel = text("LEGENDA · O ÁUDIO ORIGINAL CONTINUA TOCANDO", 10,
-            Color.rgb(191, 219, 254), true);
+        TextView captionLabel = text("LETRA ORIGINAL · DESTAQUE E ROLAGEM EM TEMPO REAL", 10,
+            Color.rgb(255, 150, 164), true);
         captionLabel.setPadding(dp(2), dp(6), dp(2), dp(5));
         playerModuleScreen.addView(captionLabel);
+
         lyricsScroll = new ScrollView(this);
         lyricsScroll.setVerticalScrollBarEnabled(false);
         lyricsDisplay = text("A letra sincronizada aparecerá aqui durante a reprodução.", 16,
@@ -2586,20 +3598,18 @@ public class FloatingPlayerService extends Service {
         lyricsParams.bottomMargin = dp(8);
         playerModuleScreen.addView(lyricsScroll, lyricsParams);
 
-        TextView translationInfo = text("A tradução normal é processada no aparelho, sem token e sem alterar a música em inglês. Os timestamps LRC são preservados.", 11,
-            Color.rgb(170, 190, 215), false);
-        playerModuleScreen.addView(translationInfo, new LinearLayout.LayoutParams(-1, -2));
-
         EditText editor = new EditText(this);
         editor.setTextSize(12);
         editor.setTextColor(Color.WHITE);
-        editor.setHintTextColor(Color.rgb(125, 145, 170));
+        editor.setHintTextColor(Color.rgb(145, 157, 178));
         editor.setGravity(Gravity.TOP | Gravity.START);
         editor.setMinLines(3);
         editor.setMaxLines(7);
         editor.setHint("[00:12.00] Primeira linha\n[00:17.50] Segunda linha\nCole uma letra LRC ou texto");
-        editor.setText(currentLyricsUri == null || !trackLyrics.containsKey(currentLyricsUri) ? "" : trackLyrics.get(currentLyricsUri));
+        editor.setText(currentLyricsUri == null || !trackLyrics.containsKey(currentLyricsUri)
+            ? "" : trackLyrics.get(currentLyricsUri));
         playerModuleScreen.addView(editor, new LinearLayout.LayoutParams(-1, dp(112)));
+
         Button save = button("SALVAR / ATUALIZAR LETRA");
         playerModuleScreen.addView(save, new LinearLayout.LayoutParams(-1, dp(42)));
         save.setOnClickListener(v -> {
@@ -2612,51 +3622,21 @@ public class FloatingPlayerService extends Service {
                 setMusicStatus("A letra está vazia. Nada foi alterado.");
                 return;
             }
-            trackLyrics.put(currentLyricsUri, value);
-            translatedLyricsCache.remove(currentLyricsUri + "|pt");
-            translatedLyricsCache.remove(currentLyricsUri + "|en");
-            persistMusicCollections();
-            lastRenderedLyricsUri = null;
-            renderLyricsAtCurrentPosition();
-            setMusicStatus("Letra salva. Selecione Português ou English para traduzir.");
-        });
-
-        TextView singingHeading = text("AI SINGING", 13, Color.rgb(103, 232, 249), true);
-        LinearLayout.LayoutParams singingHeadingParams = new LinearLayout.LayoutParams(-1, dp(34));
-        singingHeadingParams.topMargin = dp(12);
-        playerModuleScreen.addView(singingHeading, singingHeadingParams);
-        EditText tokenInput = new EditText(this);
-        tokenInput.setSingleLine(true);
-        tokenInput.setTextColor(Color.WHITE);
-        tokenInput.setHintTextColor(Color.rgb(125, 145, 170));
-        tokenInput.setHint("Token Hugging Face (armazenado criptografado)");
-        tokenInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-            | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        playerModuleScreen.addView(tokenInput, new LinearLayout.LayoutParams(-1, dp(48)));
-        Button saveToken = button("SALVAR TOKEN PROTEGIDO");
-        playerModuleScreen.addView(saveToken, new LinearLayout.LayoutParams(-1, dp(40)));
-        saveToken.setOnClickListener(v -> {
-            String token = tokenInput.getText().toString().trim();
-            if (token.isEmpty()) {
-                setMusicStatus("Informe o token antes de salvar.");
+            String previous = trackLyrics.put(currentLyricsUri, value);
+            if (!persistMusicCollections()) {
+                if (previous == null) trackLyrics.remove(currentLyricsUri);
+                else trackLyrics.put(currentLyricsUri, previous);
+                setMusicStatus("Não foi possível salvar a letra. A versão anterior foi preservada.");
                 return;
             }
-            try {
-                HuggingFaceTokenStore.save(this, token);
-                tokenInput.setText("");
-                setMusicStatus("Token protegido no Android Keystore deste aparelho.");
-            } catch (Exception error) {
-                setMusicStatus("Falha ao proteger o token: " + error.getMessage());
-            }
+            cachedTimelineLyrics = null;
+            cachedLyricsTimeline = null;
+            lastRenderedLyricsUri = null;
+            lastRenderedLyricsText = null;
+            lastRenderedLyricsLine = Integer.MIN_VALUE;
+            renderLyricsAtCurrentPosition();
+            setMusicStatus("Letra salva e sincronização atualizada.");
         });
-        TextView singingInfo = text("Limite de upload do Soundverse: 60 MiB (62.914.560 bytes) por arquivo. O provedor ainda não está integrado/validado; nenhum áudio será enviado sem sua confirmação explícita.", 11,
-            Color.rgb(170, 190, 215), false);
-        LinearLayout.LayoutParams singingInfoParams = new LinearLayout.LayoutParams(-1, -2);
-        singingInfoParams.topMargin = dp(5);
-        playerModuleScreen.addView(singingInfo, singingInfoParams);
-        Button generateSinging = button("GERAR VERSÃO CANTADA · PROVEDOR PENDENTE");
-        generateSinging.setEnabled(false);
-        playerModuleScreen.addView(generateSinging, new LinearLayout.LayoutParams(-1, dp(42)));
 
         Button refreshLyrics = button("BUSCAR LETRAS AUTOMATICAMENTE");
         LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(-1, dp(42));
@@ -2667,11 +3647,17 @@ public class FloatingPlayerService extends Service {
                 setMusicStatus("A busca automática já está em andamento.");
                 return;
             }
+            MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
             for (String uri : new ArrayList<>(musicUris)) lyricLookupChecked.remove(uri);
-            persistMusicPlaylist();
+            if (!persistMusicPlaylist()) {
+                snapshot.restore();
+                setMusicStatus("Não foi possível preparar a busca. As configurações anteriores foram mantidas.");
+                return;
+            }
             scanExistingTracksForEmbeddedLyrics();
             setMusicStatus("Busca automática iniciada. O catálogo pode não ter todas as músicas.");
         });
+
         if (currentLyricsUri != null && !trackLyrics.containsKey(currentLyricsUri)) {
             scanExistingTracksForEmbeddedLyrics();
         }
@@ -2685,33 +3671,6 @@ public class FloatingPlayerService extends Service {
         }
         int line = cachedLyricsTimeline.findActiveLine(positionMs);
         return line >= 0 && line < lines.length ? line : -1;
-    }
-
-    private void selectLyricsLanguage(String mode) {
-        lyricsLanguageMode = mode == null ? "original" : mode;
-        updateLyricsLanguageTabs();
-        lastRenderedLyricsUri = null;
-        lastRenderedLyricsText = null;
-        lastRenderedLyricsLine = Integer.MIN_VALUE;
-        renderLyricsAtCurrentPosition();
-        if ("original".equals(lyricsLanguageMode)) {
-            setMusicStatus("Letra original selecionada. O áudio permanece inalterado.");
-        }
-    }
-
-    private void updateLyricsLanguageTabs() {
-        styleLyricsTab(lyricsOriginalTab, "original".equals(lyricsLanguageMode));
-        styleLyricsTab(lyricsPortugueseTab, "pt".equals(lyricsLanguageMode));
-        styleLyricsTab(lyricsEnglishTab, "en".equals(lyricsLanguageMode));
-    }
-
-    private void styleLyricsTab(Button tab, boolean selected) {
-        if (tab == null) return;
-        tab.setTextColor(selected ? Color.WHITE : Color.rgb(170, 190, 210));
-        tab.setBackground(background(selected ? Color.rgb(20, 91, 135)
-            : Color.rgb(14, 27, 45), selected ? Color.rgb(75, 190, 245)
-            : Color.rgb(37, 57, 82), 12));
-        tab.setElevation(selected ? dp(3) : 0);
     }
 
     private String formatLyricsTime(long millis) {
@@ -2739,47 +3698,6 @@ public class FloatingPlayerService extends Service {
             + formatLyricsTime(duration) + (playing ? "  ·  SINCRONIZANDO" : "  ·  PAUSADO"));
     }
 
-    private void ensureLyricsTranslation(String uri, String source, String target) {
-        if (uri == null || source == null || source.trim().isEmpty()) return;
-        String key = uri + "|" + target;
-        if (translatedLyricsCache.containsKey(key) || lyricTranslationsInFlight.contains(key)) return;
-        lyricTranslationsInFlight.add(key);
-        if (lyricsDisplay != null) {
-            lyricsDisplay.setText("Preparando tradução no aparelho…\nA música original continua tocando.");
-        }
-        lyricsExecutor.execute(() -> {
-            String translated = null;
-            Exception failure = null;
-            try {
-                translated = LyricsTranslationEngine.translate(source, target);
-            } catch (Exception error) {
-                failure = error;
-            }
-            final String result = translated;
-            final Exception error = failure;
-            if (serviceDestroyed) return;
-            handler.post(() -> {
-                lyricTranslationsInFlight.remove(key);
-                if (result != null) {
-                    translatedLyricsCache.put(key, result);
-                    setMusicStatus("Tradução " + ("pt".equals(target) ? "portuguesa" : "inglesa")
-                        + " concluída no aparelho. Timestamps preservados.");
-                } else {
-                    setMusicStatus("Não foi possível traduzir a letra: "
-                        + (error == null ? "erro desconhecido" : error.getMessage()));
-                }
-                if (uri.equals(currentLyricsUri)
-                        || (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
-                            && uri.equals(musicUris.get(currentMusicIndex)))) {
-                    lastRenderedLyricsUri = null;
-                    lastRenderedLyricsText = null;
-                    lastRenderedLyricsLine = Integer.MIN_VALUE;
-                    renderLyricsAtCurrentPosition();
-                }
-            });
-        });
-    }
-
     private void renderLyricsAtCurrentPosition() {
         if (lyricsDisplay == null) return;
         String uri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
@@ -2788,12 +3706,14 @@ public class FloatingPlayerService extends Service {
             String title = uri == null ? "Nenhuma música selecionada" : trackTitle(uri);
             if (!title.contentEquals(lyricsTrackLabel.getText())) lyricsTrackLabel.setText(title);
         }
+
         long position = 0L;
         try { if (musicPlayer != null) position = Math.max(0L, musicPlayer.getCurrentPosition()); }
         catch (Exception ignored) { }
         updateLyricsTiming(position);
-        String original = uri == null ? "" : trackLyrics.containsKey(uri) ? trackLyrics.get(uri) : "";
-        if (original.trim().isEmpty()) {
+
+        String lyrics = uri == null ? "" : trackLyrics.get(uri);
+        if (lyrics == null || lyrics.trim().isEmpty()) {
             String emptyMessage = "Nenhuma letra encontrada ainda. A busca automática continuará quando houver metadados.";
             if (!emptyMessage.contentEquals(lyricsDisplay.getText())) lyricsDisplay.setText(emptyMessage);
             lastRenderedLyricsUri = uri;
@@ -2802,20 +3722,9 @@ public class FloatingPlayerService extends Service {
             return;
         }
 
-        String lyrics = original;
-        if (!"original".equals(lyricsLanguageMode)) {
-            String key = uri + "|" + lyricsLanguageMode;
-            String translated = translatedLyricsCache.get(key);
-            if (translated == null) {
-                ensureLyricsTranslation(uri, original, lyricsLanguageMode);
-                return;
-            }
-            lyrics = translated;
-        }
-
         String[] lines = lyrics.split("\\r?\\n", -1);
         int activeLine = findActiveLyricLine(lyrics, lines, position);
-        boolean trackChanged = !uri.equals(lastRenderedLyricsUri);
+        boolean trackChanged = !java.util.Objects.equals(uri, lastRenderedLyricsUri);
         boolean contentChanged = !lyrics.equals(lastRenderedLyricsText);
         boolean lineChanged = activeLine != lastRenderedLyricsLine;
         if (!trackChanged && !contentChanged && !lineChanged) return;
@@ -2828,21 +3737,23 @@ public class FloatingPlayerService extends Service {
             styled.append(visible);
             if (i < lines.length - 1) styled.append('\n');
             if (i == activeLine) {
-                styled.setSpan(new ForegroundColorSpan(Color.rgb(70, 190, 255)),
+                styled.setSpan(new ForegroundColorSpan(Color.rgb(255, 92, 112)),
                     start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                styled.setSpan(new BackgroundColorSpan(Color.rgb(20, 55, 91)),
+                styled.setSpan(new BackgroundColorSpan(Color.rgb(72, 24, 36)),
                     start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 styled.setSpan(new StyleSpan(Typeface.BOLD),
                     start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            } else if (visible.trim().length() > 0) {
+            } else if (!visible.trim().isEmpty()) {
                 styled.setSpan(new ForegroundColorSpan(Color.rgb(190, 201, 218)),
                     start, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
+
         lyricsDisplay.setText(styled);
         lastRenderedLyricsUri = uri;
         lastRenderedLyricsText = lyrics;
         lastRenderedLyricsLine = activeLine;
+
         if ((trackChanged || lineChanged) && activeLine >= 0 && lyricsScroll != null) {
             final int lineToScroll = activeLine;
             lyricsScroll.post(() -> {
@@ -2851,7 +3762,6 @@ public class FloatingPlayerService extends Service {
                 if (layout == null || lineToScroll < 0 || lineToScroll >= layout.getLineCount()) return;
                 int lineCenter = (layout.getLineTop(lineToScroll) + layout.getLineBottom(lineToScroll)) / 2;
                 int target = Math.max(0, lineCenter - lyricsScroll.getHeight() / 2);
-                // Immediate positioning avoids accumulating smooth-scroll lag when lines change quickly.
                 lyricsScroll.scrollTo(0, Math.min(target,
                     Math.max(0, lyricsDisplay.getHeight() - lyricsScroll.getHeight())));
             });
@@ -2862,7 +3772,7 @@ public class FloatingPlayerService extends Service {
         @Override public void run() {
             if (musicPlayer != null && musicPlayer.isPlaying()) {
                 renderLyricsAtCurrentPosition();
-                handler.postDelayed(this, 120L);
+                handler.postDelayed(this, 60L);
             }
         }
     };
@@ -2880,10 +3790,61 @@ public class FloatingPlayerService extends Service {
         if (musicStatus != null) musicStatus.setText(message);
     }
 
+    // Os diálogos pertencem ao painel flutuante, que é hospedado por um Service.
+    // Define o tipo de janela de sobreposição antes de exibir para evitar BadTokenException.
+    private void showPlayerDialog(AlertDialog dialog) {
+        if (dialog == null || serviceDestroyed) return;
+        try {
+            android.view.Window dialogWindow = dialog.getWindow();
+            if (dialogWindow != null) {
+                dialogWindow.setType(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_PHONE);
+                dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+            }
+            dialog.show();
+            android.view.Window shownWindow = dialog.getWindow();
+            if (shownWindow != null) {
+                shownWindow.setBackgroundDrawable(background(Color.rgb(20, 17, 20),
+                    Color.rgb(91, 45, 59), 18));
+                int availableWidth = getResources().getDisplayMetrics().widthPixels - dp(36);
+                shownWindow.setLayout(Math.min(availableWidth, dp(460)),
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+            int accent = Color.rgb(255, 111, 130);
+            if (dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent);
+            if (dialog.getButton(AlertDialog.BUTTON_NEGATIVE) != null)
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(accent);
+            if (dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null)
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(accent);
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_DIALOG", "Falha ao exibir diálogo do player flutuante", error);
+            setMusicStatus("Não foi possível abrir esta opção. Feche e abra o painel novamente.");
+        }
+    }
+
     private void updateMusicControls(String message) {
         if (message != null) setMusicStatus(message);
         if (musicPlayButton != null) {
             musicPlayButton.setText(musicPlayer != null && musicPlayer.isPlaying() ? "Ⅱ  Pausar" : "▶  Reproduzir");
+        }
+        if (homePlaybackTitle != null) {
+            if (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
+                String homeUri = musicUris.get(currentMusicIndex);
+                JSONObject homeMetadata = metadataFor(homeUri);
+                homePlaybackTitle.setText(trackTitle(homeUri));
+                String homeArtist = homeMetadata.optString("artist", "").trim();
+                homePlaybackSubtitle.setText((homeArtist.isEmpty() ? "Biblioteca Soundify" : homeArtist)
+                    + (musicPlayer != null && musicPlayer.isPlaying() ? "  ·  Tocando" : "  ·  Pausado"));
+                if (homePlaybackButton != null) {
+                    homePlaybackButton.setText(musicPlayer != null && musicPlayer.isPlaying() ? "Ⅱ" : "▶");
+                }
+            } else {
+                homePlaybackTitle.setText("Nada tocando ainda");
+                homePlaybackSubtitle.setText("Sua próxima faixa aparece aqui");
+                if (homePlaybackButton != null) homePlaybackButton.setText("▶");
+            }
         }
         if (nowPlayingTitle != null) {
             if (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
@@ -2892,15 +3853,92 @@ public class FloatingPlayerService extends Service {
                 nowPlayingTitle.setText(trackTitle(uri));
                 String artist = metadata.optString("artist", "").trim();
                 String album = metadata.optString("album", "").trim();
+                String state = musicPlayer != null && musicPlayer.isPlaying() ? "Tocando" : "Pausado";
                 nowPlayingSubtitle.setText((artist.isEmpty() ? "Artista desconhecido" : artist)
-                    + (album.isEmpty() ? "" : "  •  " + album)
-                    + (musicPlayer != null && musicPlayer.isPlaying() ? "  •  Tocando" : "  •  Pausado"));
+                    + (album.isEmpty() ? "" : "  ·  " + album) + "  ·  " + state);
+                if (nowPlayingFavoriteButton != null) {
+                    nowPlayingFavoriteButton.setText(favoriteMusicUris.contains(uri) ? "♥" : "♡");
+                    nowPlayingFavoriteButton.setTextColor(favoriteMusicUris.contains(uri)
+                        ? Color.rgb(255, 105, 130) : Color.WHITE);
+                }
             } else {
                 nowPlayingTitle.setText("Nenhuma faixa selecionada");
-                nowPlayingSubtitle.setText("Deslize para trocar • Toque duas vezes para reproduzir");
+                nowPlayingSubtitle.setText("Escolha uma música da biblioteca para começar");
+                if (nowPlayingFavoriteButton != null) nowPlayingFavoriteButton.setText("♡");
             }
+            refreshNowPlayingArtwork();
         }
         if (panelOpen && playerContent != null && playerContent.getVisibility() == View.VISIBLE) renderMusicPlaylist();
+    }
+
+    private void refreshNowPlayingArtwork() {
+        if (nowPlayingCover == null) return;
+        String uri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+            ? musicUris.get(currentMusicIndex) : "";
+        String path = uri.isEmpty() ? "" : metadataFor(uri).optString("coverPath", "");
+        String key = uri + "|" + path;
+        if (key.equals(nowPlayingCoverKey)) return;
+        nowPlayingCoverKey = key;
+        nowPlayingCover.setImageDrawable(null);
+        if (uri.isEmpty()) {
+            nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+            nowPlayingCover.setBackground(background(Color.rgb(55, 24, 36),
+                Color.rgb(151, 57, 80), 14));
+            return;
+        }
+        if (path.isEmpty()) {
+            nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+            nowPlayingCover.setBackground(background(Color.rgb(55, 24, 36),
+                Color.rgb(151, 57, 80), 14));
+            return;
+        }
+        File coverFile = new File(path);
+        if (!coverFile.isFile()) {
+            nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+            return;
+        }
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+                return;
+            }
+            int target = Math.max(1, dp(216));
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= target
+                    && bounds.outHeight / (sample * 2) >= target) sample *= 2;
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            options.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+            android.graphics.Bitmap bitmap = BitmapFactory.decodeFile(path, options);
+            if (bitmap != null) nowPlayingCover.setImageBitmap(bitmap);
+            else nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+        } catch (RuntimeException error) {
+            android.util.Log.w("SOUNDIFY_PLAYER", "Não foi possível carregar a capa da faixa atual", error);
+            nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
+        }
+    }
+
+    private void toggleCurrentTrackFavorite() {
+        if (currentMusicIndex < 0 || currentMusicIndex >= musicUris.size()) {
+            setMusicStatus("Reproduza ou selecione uma música antes de favoritar.");
+            return;
+        }
+        String uri = musicUris.get(currentMusicIndex);
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+        if (favoriteMusicUris.contains(uri)) favoriteMusicUris.remove(uri);
+        else favoriteMusicUris.add(uri);
+        if (!persistMusicCollections()) {
+            snapshot.restore();
+            setMusicStatus("Não foi possível salvar o favorito. A lista anterior foi mantida.");
+            updateMusicControls(null);
+            return;
+        }
+        updateMusicControls(null);
+        setMusicStatus(favoriteMusicUris.contains(uri)
+            ? "Música adicionada aos favoritos." : "Música removida dos favoritos.");
     }
 
     private void playMusic(int index) {
@@ -3152,15 +4190,20 @@ public class FloatingPlayerService extends Service {
 
     private void playNextMusic() {
         if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
-        if (playbackQueue.isEmpty()) { setMusicStatus("Sua biblioteca está vazia."); return; }
-        String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
-            ? musicUris.get(currentMusicIndex) : null;
-        int position = currentUri == null ? -1 : playbackQueue.indexOf(currentUri);
-        if (repeatMode == 1 && position == playbackQueue.size() - 1) {
-            playMusic(musicUris.indexOf(playbackQueue.get(0)));
+        if (playbackQueue.isEmpty()) {
+            setMusicStatus("Sua biblioteca está vazia.");
             return;
         }
-        if (position == playbackQueue.size() - 1 && repeatMode == 0) {
+        String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+            ? musicUris.get(currentMusicIndex) : null;
+        int nextIndex = currentUri == null
+            ? PlaybackQueueManager.firstAvailableLibraryIndex(playbackQueue, musicUris)
+            : PlaybackQueueManager.nextLibraryIndex(playbackQueue, musicUris, currentUri, repeatMode == 1);
+        if (nextIndex >= 0) {
+            playMusic(nextIndex);
+            return;
+        }
+        if (currentUri != null) {
             stopMusicPlayerOnly();
             currentMusicIndex = -1;
             getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
@@ -3168,22 +4211,23 @@ public class FloatingPlayerService extends Service {
                 .remove("session_queue").apply();
             updateMusicControls("Fim da fila de reprodução.");
             updateForegroundMusicNotification();
-            return;
+        } else {
+            setMusicStatus("A fila não contém músicas disponíveis na biblioteca.");
         }
-        int nextPosition = (position + 1) % playbackQueue.size();
-        int nextIndex = musicUris.indexOf(playbackQueue.get(nextPosition));
-        if (nextIndex >= 0) playMusic(nextIndex);
     }
 
     private void playPreviousMusic() {
         if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
-        if (playbackQueue.isEmpty()) { setMusicStatus("Sua biblioteca está vazia."); return; }
+        if (playbackQueue.isEmpty()) {
+            setMusicStatus("Sua biblioteca está vazia.");
+            return;
+        }
         String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : null;
-        int position = currentUri == null ? -1 : playbackQueue.indexOf(currentUri);
-        int previousPosition = position <= 0 ? playbackQueue.size() - 1 : position - 1;
-        int previousIndex = musicUris.indexOf(playbackQueue.get(previousPosition));
+        int previousIndex = PlaybackQueueManager.previousLibraryIndex(
+            playbackQueue, musicUris, currentUri, true);
         if (previousIndex >= 0) playMusic(previousIndex);
+        else setMusicStatus("Não há outra faixa disponível antes desta na fila.");
     }
 
     private void stopMusicPlayerOnly() {
@@ -3453,14 +4497,32 @@ public class FloatingPlayerService extends Service {
                     throw new Exception("Não foi possível salvar a capa.");
                 }
                 final File savedTarget = target;
+                if (serviceDestroyed) {
+                    savedTarget.delete();
+                    return;
+                }
                 handler.post(() -> {
+                    if (serviceDestroyed || !musicUris.contains(trackUri)) {
+                        savedTarget.delete();
+                        return;
+                    }
+                    MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                     JSONObject metadata = metadataFor(trackUri);
                     String oldPath = metadata.optString("coverPath", "");
                     try {
                         metadata.put("coverPath", savedTarget.getAbsolutePath());
                         musicMetadata.put(trackUri, metadata);
-                        persistMusicPlaylist();
+                        if (!persistMusicPlaylist()) {
+                            snapshot.restore();
+                            savedTarget.delete();
+                            setMusicStatus("Não foi possível salvar a capa. A capa anterior foi mantida.");
+                            return;
+                        }
                         renderMusicPlaylist();
+                        if (trackUri.equals(currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+                                ? musicUris.get(currentMusicIndex) : "")) {
+                            refreshNowPlayingArtwork();
+                        }
                         if (!oldPath.isEmpty() && !oldPath.equals(savedTarget.getAbsolutePath())) {
                             File old = new File(oldPath);
                             if (old.isFile()) old.delete();
@@ -3480,6 +4542,7 @@ public class FloatingPlayerService extends Service {
 
     private void recordTrackHistory(String uri) {
         if (uri == null || uri.isEmpty()) return;
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
         if (!playbackHistory.isEmpty()
                 && uri.equals(playbackHistory.get(playbackHistory.size() - 1).optString("uri", ""))) {
             JSONObject last = playbackHistory.get(playbackHistory.size() - 1);
@@ -3494,45 +4557,357 @@ public class FloatingPlayerService extends Service {
             } catch (Exception ignored) { }
         }
         while (playbackHistory.size() > 100) playbackHistory.remove(0);
-        persistMusicPlaylist();
+        if (!persistMusicPlaylist()) {
+            snapshot.restore();
+            android.util.Log.w("SOUNDIFY_HISTORY", "Histórico não persistido; estado anterior restaurado.");
+        }
     }
 
 
     private void buildPlaylistsModule() {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
-        playerModuleScreen.addView(text("MINHAS PLAYLISTS", 15,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
-        Button create = button("＋ Criar playlist");
-        playerModuleScreen.addView(create, new LinearLayout.LayoutParams(-1, dp(42)));
+        TextView heading = text("SUAS COLEÇÕES", 15, Color.rgb(255, 111, 130), true);
+        playerModuleScreen.addView(heading, new LinearLayout.LayoutParams(-1, dp(30)));
+        TextView hint = text("Organize suas faixas em playlists.", 10,
+            Color.rgb(174, 157, 164), false);
+        playerModuleScreen.addView(hint, new LinearLayout.LayoutParams(-1, dp(24)));
+
+        Button create = button("＋  CRIAR PLAYLIST");
+        LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(-1, dp(44));
+        createParams.topMargin = dp(4);
+        createParams.bottomMargin = dp(8);
+        playerModuleScreen.addView(create, createParams);
         create.setOnClickListener(v -> createMusicPlaylist());
+
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(2), 0, dp(8));
         scroll.addView(list);
         playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         if (musicPlaylists.isEmpty()) {
-            list.addView(text("Nenhuma playlist criada. Crie uma para organizar suas músicas.",
-                12, Color.rgb(190, 205, 225), false));
+            LinearLayout empty = new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(16), dp(22), dp(16), dp(22));
+            empty.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(76, 42, 53), 15));
+            TextView emptyTitle = text("Nenhuma playlist ainda", 13, Color.WHITE, true);
+            emptyTitle.setGravity(Gravity.CENTER);
+            empty.addView(emptyTitle);
+            TextView emptyHint = text("Crie uma coleção para separar seus estilos e momentos.", 10,
+                Color.rgb(174, 157, 164), false);
+            emptyHint.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams eh = new LinearLayout.LayoutParams(-1, -2);
+            eh.topMargin = dp(6);
+            empty.addView(emptyHint, eh);
+            list.addView(empty, new LinearLayout.LayoutParams(-1, -2));
             return;
         }
         for (String name : new ArrayList<>(musicPlaylists.keySet())) {
             ArrayList<String> tracks = musicPlaylists.get(name);
             int count = tracks == null ? 0 : tracks.size();
-            Button item = button(name + "  •  " + count + " faixa(s)");
-            item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(46));
-            p.bottomMargin = dp(5);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(11), dp(8), dp(11), dp(8));
+            item.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(73, 40, 51), 14));
+            item.setClickable(true);
+            item.setFocusable(true);
+            if (Build.VERSION.SDK_INT >= 21) item.setStateListAnimator(null);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(64));
+            p.bottomMargin = dp(7);
             list.addView(item, p);
+
+            TextView glyph = text("♫", 22, Color.rgb(255, 111, 130), true);
+            glyph.setGravity(Gravity.CENTER);
+            glyph.setBackground(background(Color.rgb(64, 25, 41), Color.rgb(121, 48, 68), 11));
+            item.addView(glyph, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setGravity(Gravity.CENTER_VERTICAL);
+            info.setPadding(dp(10), 0, 0, 0);
+            item.addView(info, new LinearLayout.LayoutParams(0, -1, 1));
+            TextView title = text(name, 12, Color.WHITE, true);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            info.addView(title, new LinearLayout.LayoutParams(-1, dp(22)));
+            TextView detail = text(count + (count == 1 ? " faixa" : " faixas") + "  ·  Toque para abrir ações",
+                9, Color.rgb(174, 157, 164), false);
+            detail.setSingleLine(true);
+            detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            info.addView(detail, new LinearLayout.LayoutParams(-1, dp(18)));
+            TextView arrow = text("›", 22, Color.rgb(255, 121, 140), true);
+            arrow.setGravity(Gravity.CENTER);
+            item.addView(arrow, new LinearLayout.LayoutParams(dp(24), dp(38)));
             item.setOnClickListener(v -> showPlaylistActions(name));
         }
+    }
+
+    private void buildQueueModule() {
+        playerModuleScreen.removeAllViews();
+        addModuleBackButton();
+        playerModuleScreen.addView(text("FILA DE REPRODUÇÃO", 15,
+            Color.rgb(255, 111, 130), true), new LinearLayout.LayoutParams(-1, dp(32)));
+        ArrayList<String> queue = new ArrayList<>();
+        ArrayList<String> source = playbackQueue.isEmpty()
+            ? new ArrayList<>(musicUris) : new ArrayList<>(playbackQueue);
+        for (String uri : source) {
+            if (uri != null && musicUris.contains(uri) && !queue.contains(uri)) queue.add(uri);
+        }
+        TextView count = text(queue.size() + (queue.size() == 1 ? " faixa na fila" : " faixas na fila"),
+            10, Color.rgb(174, 157, 164), false);
+        playerModuleScreen.addView(count, new LinearLayout.LayoutParams(-1, dp(24)));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button add = button("+  ADICIONAR DA BIBLIOTECA");
+        Button clear = button("LIMPAR");
+        actions.addView(add, new LinearLayout.LayoutParams(0, dp(42), 1));
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(82), dp(42));
+        clearParams.leftMargin = dp(6);
+        actions.addView(clear, clearParams);
+        playerModuleScreen.addView(actions);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(6), 0, dp(8));
+        scroll.addView(list);
+        playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            list.removeAllViews();
+            count.setText(queue.size() + (queue.size() == 1 ? " faixa na fila" : " faixas na fila"));
+            if (queue.isEmpty()) {
+                TextView empty = text("Sua fila está vazia. Adicione músicas da biblioteca para montar a próxima reprodução.",
+                    12, Color.rgb(174, 157, 164), false);
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(dp(16), dp(28), dp(16), dp(28));
+                empty.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(76, 42, 53), 15));
+                list.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+                return;
+            }
+            for (int i = 0; i < queue.size(); i++) {
+                final String uri = queue.get(i);
+                final int position = i;
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(9), dp(5), dp(6), dp(5));
+                row.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(73, 40, 51), 12));
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(58));
+                rowParams.bottomMargin = dp(6);
+                list.addView(row, rowParams);
+                TextView number = text(String.valueOf(i + 1), 11, Color.rgb(255, 111, 130), true);
+                number.setGravity(Gravity.CENTER);
+                row.addView(number, new LinearLayout.LayoutParams(dp(26), -1));
+                TextView title = text(trackTitle(uri), 11, Color.WHITE, true);
+                title.setSingleLine(true);
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
+                Button up = button("↑");
+                Button play = button("▶");
+                Button remove = button("×");
+                row.addView(up, new LinearLayout.LayoutParams(dp(34), dp(38)));
+                row.addView(play, new LinearLayout.LayoutParams(dp(38), dp(38)));
+                row.addView(remove, new LinearLayout.LayoutParams(dp(34), dp(38)));
+                up.setEnabled(position > 0);
+                up.setOnClickListener(v -> {
+                    ArrayList<String> previous = new ArrayList<>(playbackQueue);
+                    queue.remove(uri);
+                    queue.add(Math.max(0, position - 1), uri);
+                    playbackQueue.clear(); playbackQueue.addAll(queue);
+                    if (!persistMusicPlaylist()) {
+                        playbackQueue.clear(); playbackQueue.addAll(previous);
+                        queue.clear(); queue.addAll(previous.isEmpty() ? musicUris : previous);
+                        setMusicStatus("Não foi possível salvar a nova ordem da fila.");
+                    } else persistPlaybackSession();
+                    render[0].run();
+                });
+                play.setOnClickListener(v -> {
+                    int index = musicUris.indexOf(uri);
+                    if (index >= 0) {
+                        playbackQueue.clear(); playbackQueue.addAll(queue);
+                        persistMusicPlaylist();
+                        playMusic(index);
+                    }
+                });
+                remove.setOnClickListener(v -> {
+                    ArrayList<String> previous = new ArrayList<>(playbackQueue);
+                    queue.remove(uri);
+                    playbackQueue.clear(); playbackQueue.addAll(queue);
+                    if (!persistMusicPlaylist()) {
+                        playbackQueue.clear(); playbackQueue.addAll(previous);
+                        queue.clear(); queue.addAll(previous.isEmpty() ? musicUris : previous);
+                        setMusicStatus("Não foi possível remover a faixa da fila.");
+                    } else persistPlaybackSession();
+                    render[0].run();
+                });
+                title.setOnClickListener(v -> play.performClick());
+            }
+        };
+        add.setOnClickListener(v -> {
+            ArrayList<String> available = new ArrayList<>();
+            ArrayList<String> labels = new ArrayList<>();
+            for (String uri : musicUris) if (!queue.contains(uri)) {
+                available.add(uri); labels.add(trackTitle(uri));
+            }
+            if (available.isEmpty()) {
+                setMusicStatus("Todas as músicas da biblioteca já estão na fila.");
+                return;
+            }
+            boolean[] checked = new boolean[available.size()];
+            new AlertDialog.Builder(this).setTitle("Adicionar músicas à fila")
+                .setMultiChoiceItems(labels.toArray(new String[0]), checked,
+                    (dialog, which, selected) -> checked[which] = selected)
+                .setPositiveButton("Adicionar", (dialog, which) -> {
+                    ArrayList<String> previous = new ArrayList<>(playbackQueue);
+                    for (int i = 0; i < available.size(); i++) if (checked[i]) queue.add(available.get(i));
+                    playbackQueue.clear(); playbackQueue.addAll(queue);
+                    if (!persistMusicPlaylist()) {
+                        playbackQueue.clear(); playbackQueue.addAll(previous);
+                        queue.clear(); queue.addAll(previous.isEmpty() ? musicUris : previous);
+                        setMusicStatus("Não foi possível salvar as faixas adicionadas.");
+                    } else {
+                        persistPlaybackSession();
+                        setMusicStatus("Fila atualizada.");
+                    }
+                    render[0].run();
+                }).setNegativeButton("Cancelar", null).show();
+        });
+        clear.setOnClickListener(v -> {
+            if (queue.isEmpty()) return;
+            new AlertDialog.Builder(this).setTitle("Limpar fila?")
+                .setMessage("As músicas continuam na biblioteca. Apenas a fila será esvaziada.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Limpar", (dialog, which) -> {
+                    ArrayList<String> previous = new ArrayList<>(playbackQueue);
+                    queue.clear(); playbackQueue.clear();
+                    if (!persistMusicPlaylist()) {
+                        playbackQueue.clear(); playbackQueue.addAll(previous);
+                        queue.addAll(previous);
+                        setMusicStatus("Não foi possível limpar a fila.");
+                    } else {
+                        persistPlaybackSession();
+                        setMusicStatus("Fila limpa. Sua biblioteca foi preservada.");
+                    }
+                    render[0].run();
+                }).show();
+        });
+        render[0].run();
+    }
+
+    private void buildTrashModule() {
+        playerModuleScreen.removeAllViews();
+        addModuleBackButton();
+        playerModuleScreen.addView(text("LIXEIRA DE MÚSICAS", 15,
+            Color.rgb(255, 111, 130), true), new LinearLayout.LayoutParams(-1, dp(32)));
+        TextView hint = text("Restaure faixas para a biblioteca ou exclua somente quando confirmar.",
+            10, Color.rgb(174, 157, 164), false);
+        playerModuleScreen.addView(hint, new LinearLayout.LayoutParams(-1, dp(32)));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(5), 0, dp(8));
+        scroll.addView(list);
+        playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        ArrayList<String> items = new ArrayList<>(musicTrashUris);
+        if (items.isEmpty()) {
+            TextView empty = text("A lixeira está vazia. As músicas removidas da biblioteca aparecerão aqui.",
+                12, Color.rgb(174, 157, 164), false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(16), dp(28), dp(16), dp(28));
+            empty.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(76, 42, 53), 15));
+            list.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+            return;
+        }
+        for (String uri : items) {
+            if (uri == null || !musicTrashUris.contains(uri)) continue;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(11), dp(9), dp(11), dp(9));
+            card.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(73, 40, 51), 13));
+            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
+            cardParams.bottomMargin = dp(7);
+            list.addView(card, cardParams);
+            TextView title = text(trackTitle(uri), 12, Color.WHITE, true);
+            title.setMaxLines(2);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            card.addView(title, new LinearLayout.LayoutParams(-1, -2));
+            TextView detail = text("Arquivo armazenado na lixeira", 9,
+                Color.rgb(174, 157, 164), false);
+            card.addView(detail, new LinearLayout.LayoutParams(-1, dp(22)));
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            Button restore = button("RESTAURAR");
+            Button delete = button("EXCLUIR");
+            actions.addView(restore, new LinearLayout.LayoutParams(0, dp(38), 1));
+            LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(0, dp(38), 1);
+            deleteParams.leftMargin = dp(7);
+            actions.addView(delete, deleteParams);
+            card.addView(actions);
+            restore.setOnClickListener(v -> {
+                String restored = restoreTrashItem(uri);
+                if (restored != null) buildTrashModule();
+            });
+            delete.setOnClickListener(v -> {
+                confirmPermanentDelete(uri);
+                handler.postDelayed(() -> {
+                    if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) buildTrashModule();
+                }, 250);
+            });
+        }
+    }
+
+    private void buildCompactLyricsModule() {
+        playerModuleScreen.removeAllViews();
+        addModuleBackButton();
+        playerModuleScreen.addView(text("LETRA COMPACTA", 15,
+            Color.rgb(255, 111, 130), true), new LinearLayout.LayoutParams(-1, dp(30)));
+        currentLyricsUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+            ? musicUris.get(currentMusicIndex) : null;
+        lastRenderedLyricsUri = null;
+        lastRenderedLyricsText = null;
+        lastRenderedLyricsLine = Integer.MIN_VALUE;
+        lastLyricsSecond = -1;
+        lyricsTrackLabel = text(currentLyricsUri == null ? "Nenhuma música selecionada"
+            : trackTitle(currentLyricsUri), 11, Color.WHITE, true);
+        lyricsTrackLabel.setSingleLine(true);
+        lyricsTrackLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        playerModuleScreen.addView(lyricsTrackLabel, new LinearLayout.LayoutParams(-1, dp(24)));
+        lyricsTimingLabel = text("00:00 / 00:00", 9, Color.rgb(255, 150, 164), true);
+        playerModuleScreen.addView(lyricsTimingLabel, new LinearLayout.LayoutParams(-1, dp(20)));
+        lyricsScroll = new ScrollView(this);
+        lyricsScroll.setVerticalScrollBarEnabled(false);
+        lyricsDisplay = text("A letra sincronizada aparecerá aqui durante a reprodução.", 14,
+            Color.WHITE, true);
+        lyricsDisplay.setPadding(dp(12), dp(12), dp(12), dp(12));
+        lyricsDisplay.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(76, 42, 53), 13));
+        lyricsDisplay.setLineSpacing(dp(5), 1.0f);
+        lyricsScroll.addView(lyricsDisplay);
+        LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(-1, dp(150));
+        lyricsParams.topMargin = dp(5);
+        lyricsParams.bottomMargin = dp(8);
+        playerModuleScreen.addView(lyricsScroll, lyricsParams);
+        Button full = button("ABRIR LETRA COMPLETA");
+        playerModuleScreen.addView(full, new LinearLayout.LayoutParams(-1, dp(40)));
+        full.setOnClickListener(v -> {
+            buildLyricsModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+        });
+        if (currentLyricsUri != null && !trackLyrics.containsKey(currentLyricsUri)) {
+            scanExistingTracksForEmbeddedLyrics();
+        }
+        renderLyricsAtCurrentPosition();
     }
 
     private void buildFavoritesModule() {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("MÚSICAS FAVORITAS", 15,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
+            Color.rgb(255, 77, 98), true), new LinearLayout.LayoutParams(-1, dp(38)));
         Button playAll = button("▶  Reproduzir favoritos");
         playerModuleScreen.addView(playAll, new LinearLayout.LayoutParams(-1, dp(42)));
         playAll.setOnClickListener(v -> playFavorites());
@@ -3558,7 +4933,7 @@ public class FloatingPlayerService extends Service {
                 playMusic(musicUris.indexOf(uri));
             });
             item.setOnLongClickListener(v -> {
-                new AlertDialog.Builder(this).setTitle(trackTitle(uri))
+                AlertDialog favoriteDialog = new AlertDialog.Builder(this).setTitle(trackTitle(uri))
                     .setItems(new String[]{"Reproduzir", "Remover dos favoritos"}, (d, choice) -> {
                         if (choice == 0) {
                             playbackQueue.clear();
@@ -3570,30 +4945,39 @@ public class FloatingPlayerService extends Service {
                             toggleFavorite(uri);
                             buildFavoritesModule();
                         }
-                    }).show();
+                    }).create();
+                showPlayerDialog(favoriteDialog);
                 return true;
             });
         }
         if (count == 0) {
             list.addView(text("Você ainda não adicionou músicas aos favoritos.",
-                12, Color.rgb(190, 205, 225), false));
+                12, Color.rgb(166, 157, 140), false));
         }
     }
 
     private void buildHistoryModule() {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
-        playerModuleScreen.addView(text("REPRODUÇÕES RECENTES", 15, Color.rgb(103, 232, 249), true),
+        playerModuleScreen.addView(text("REPRODUÇÕES RECENTES", 15, Color.rgb(255, 77, 98), true),
             new LinearLayout.LayoutParams(-1, dp(38)));
         Button clear = button("Limpar histórico");
         playerModuleScreen.addView(clear, new LinearLayout.LayoutParams(-1, dp(40)));
-        clear.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Limpar histórico?")
-            .setMessage("Esta ação remove somente o histórico, não apaga músicas.")
-            .setNegativeButton("Cancelar", null).setPositiveButton("Limpar", (d, w) -> {
-                playbackHistory.clear();
-                persistMusicPlaylist();
-                buildHistoryModule();
-            }).show());
+        clear.setOnClickListener(v -> {
+            AlertDialog historyDialog = new AlertDialog.Builder(this).setTitle("Limpar histórico?")
+                .setMessage("Esta ação remove somente o histórico, não apaga músicas.")
+                .setNegativeButton("Cancelar", null).setPositiveButton("Limpar", (d, w) -> {
+                    MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+                    playbackHistory.clear();
+                    if (!persistMusicPlaylist()) {
+                        snapshot.restore();
+                        setMusicStatus("Não foi possível limpar o histórico. Os dados anteriores foram preservados.");
+                        return;
+                    }
+                    buildHistoryModule();
+                }).create();
+            showPlayerDialog(historyDialog);
+        });
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -3601,7 +4985,7 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         if (playbackHistory.isEmpty()) {
             list.addView(text("As músicas reproduzidas aparecerão aqui.", 12,
-                Color.rgb(190, 205, 225), false));
+                Color.rgb(166, 157, 140), false));
             return;
         }
         ArrayList<String> historyQueue = new ArrayList<>();
@@ -3654,11 +5038,31 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaybackQueueDialog() {
-        if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+        ArrayList<String> sourceQueue = playbackQueue.isEmpty()
+            ? new ArrayList<>(musicUris) : new ArrayList<>(playbackQueue);
         ArrayList<String> queue = new ArrayList<>();
-        for (String uri : playbackQueue) if (musicUris.contains(uri) && !queue.contains(uri)) queue.add(uri);
+        for (String uri : sourceQueue) {
+            if (uri != null && musicUris.contains(uri) && !queue.contains(uri)) queue.add(uri);
+        }
+        if (queue.isEmpty() && !musicUris.isEmpty()) queue.addAll(musicUris);
+        if (!snapshot.queue.equals(queue)) {
+            playbackQueue.clear();
+            playbackQueue.addAll(queue);
+            if (!persistMusicPlaylist()) {
+                snapshot.restore();
+                setMusicStatus("Não foi possível atualizar a fila. A ordem anterior foi preservada.");
+                return;
+            }
+        }
         if (queue.isEmpty()) {
-            setMusicStatus("Adicione músicas à biblioteca para montar a fila.");
+            AlertDialog emptyDialog = new AlertDialog.Builder(this)
+                .setTitle("Fila de reprodução")
+                .setMessage("Sua fila está vazia. Adicione músicas à biblioteca para começar.")
+                .setPositiveButton("Adicionar músicas", (d, which) -> abrirSeletorDeMusicas())
+                .setNegativeButton("Fechar", null).create();
+            showPlayerDialog(emptyDialog);
+            setMusicStatus("A fila está vazia.");
             return;
         }
         String[] labels = new String[queue.size()];
@@ -3667,32 +5071,46 @@ public class FloatingPlayerService extends Service {
             labels[i] = (i + 1) + ". " + (uri.equals(currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
                 ? musicUris.get(currentMusicIndex) : "") ? "▶  " : "") + trackTitle(uri);
         }
-        new AlertDialog.Builder(this).setTitle("Fila de reprodução • " + queue.size() + " faixa(s)")
+        AlertDialog queueDialog = new AlertDialog.Builder(this)
+            .setTitle("Fila de reprodução • " + queue.size() + " faixa(s)")
             .setItems(labels, (dialog, which) -> {
+                if (which < 0 || which >= queue.size()) return;
                 String selected = queue.get(which);
-                String[] actions = new String[]{"Reproduzir agora", "Mover para o início da fila", "Remover da fila"};
-                new AlertDialog.Builder(this).setTitle(trackTitle(selected)).setItems(actions, (d, action) -> {
-                    if (action == 0) {
-                        int index = musicUris.indexOf(selected);
-                        if (index >= 0) playMusic(index);
-                    } else if (action == 1) {
-                        playbackQueue.remove(selected);
-                        String current = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
-                            ? musicUris.get(currentMusicIndex) : null;
-                        int insertion = current != null && !current.equals(selected) && playbackQueue.contains(current)
-                            ? playbackQueue.indexOf(current) + 1 : 0;
-                        playbackQueue.add(Math.min(insertion, playbackQueue.size()), selected);
-                        persistMusicPlaylist();
-                        persistPlaybackSession();
-                        setMusicStatus("Faixa movida para o início da fila.");
-                    } else {
-                        playbackQueue.remove(selected);
-                        persistMusicPlaylist();
-                        persistPlaybackSession();
-                        setMusicStatus("Faixa removida da fila.");
-                    }
-                }).show();
-            }).setNegativeButton("Fechar", null).show();
+                String[] actions = new String[]{"Reproduzir agora", "Mover para a próxima", "Remover da fila"};
+                AlertDialog actionDialog = new AlertDialog.Builder(this).setTitle(trackTitle(selected))
+                    .setItems(actions, (d, action) -> {
+                        ArrayList<String> previousQueue = new ArrayList<>(playbackQueue);
+                        if (action == 0) {
+                            int index = musicUris.indexOf(selected);
+                            if (index >= 0) playMusic(index);
+                        } else if (action == 1) {
+                            playbackQueue.remove(selected);
+                            String current = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+                                ? musicUris.get(currentMusicIndex) : null;
+                            int insertion = current != null && !current.equals(selected) && playbackQueue.contains(current)
+                                ? playbackQueue.indexOf(current) + 1 : 0;
+                            playbackQueue.add(Math.min(insertion, playbackQueue.size()), selected);
+                            if (!persistMusicPlaylist()) {
+                                playbackQueue.clear(); playbackQueue.addAll(previousQueue);
+                                setMusicStatus("Falha ao salvar a fila. A ordem anterior foi restaurada.");
+                            } else {
+                                persistPlaybackSession();
+                                setMusicStatus("Faixa movida para a próxima.");
+                            }
+                        } else if (action == 2) {
+                            playbackQueue.remove(selected);
+                            if (!persistMusicPlaylist()) {
+                                playbackQueue.clear(); playbackQueue.addAll(previousQueue);
+                                setMusicStatus("Falha ao salvar a fila. A faixa foi mantida.");
+                            } else {
+                                persistPlaybackSession();
+                                setMusicStatus("Faixa removida da fila.");
+                            }
+                        }
+                    }).setNegativeButton("Cancelar", null).create();
+                showPlayerDialog(actionDialog);
+            }).setNegativeButton("Fechar", null).create();
+        showPlayerDialog(queueDialog);
     }
 
     private void addModuleBackButton() {
@@ -3723,7 +5141,7 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("PROTEÇÃO E ARMAZENAMENTO LOCAL", 14,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(42)));
+            Color.rgb(255, 77, 98), true), new LinearLayout.LayoutParams(-1, dp(42)));
 
         LocalMusicVault.StorageStats stats = LocalMusicVault.getStats(this);
         TextView usage = text("Biblioteca + lixeira: " + formatStorageBytes(stats.usedBytes)
@@ -3734,7 +5152,7 @@ public class FloatingPlayerService extends Service {
         quota.setProgress((int) Math.min(1000L, stats.usedBytes * 1000L / LocalMusicVault.MAX_BYTES));
         playerModuleScreen.addView(quota, new LinearLayout.LayoutParams(-1, dp(12)));
         TextView details = text(stats.tracks + " arquivo(s) na biblioteca e na lixeira. Espaço livre no dispositivo: "
-            + formatStorageBytes(stats.freeBytes) + ".", 11, Color.rgb(180, 198, 220), false);
+            + formatStorageBytes(stats.freeBytes) + ".", 11, Color.rgb(210, 201, 181), false);
         details.setPadding(0, dp(8), 0, dp(10));
         playerModuleScreen.addView(details);
 
@@ -3752,7 +5170,7 @@ public class FloatingPlayerService extends Service {
         auditParams.topMargin = dp(12);
         playerModuleScreen.addView(audit, auditParams);
         TextView auditStatus = text("A verificação não modifica nem exclui músicas.", 11,
-            Color.rgb(160, 180, 205), false);
+            Color.rgb(166, 157, 140), false);
         playerModuleScreen.addView(auditStatus, new LinearLayout.LayoutParams(-1, dp(36)));
         audit.setOnClickListener(v -> {
             audit.setEnabled(false);
@@ -3827,12 +5245,15 @@ public class FloatingPlayerService extends Service {
 
         Button restoreBackup = button("RESTAURAR BACKUP");
         playerModuleScreen.addView(restoreBackup, new LinearLayout.LayoutParams(-1, dp(44)));
-        restoreBackup.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Restaurar biblioteca")
-            .setMessage("A restauração exige que a biblioteca local esteja vazia. Os arquivos do backup serão verificados por SHA-256 antes de serem registrados.")
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Escolher backup", (dialog, which) -> launchMusicBackup("import"))
-            .show());
+        restoreBackup.setOnClickListener(v -> {
+            AlertDialog restoreDialog = new AlertDialog.Builder(this)
+                .setTitle("Restaurar biblioteca")
+                .setMessage("A restauração exige que a biblioteca local esteja vazia. Os arquivos do backup serão verificados por SHA-256 antes de serem registrados.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Escolher backup", (dialog, which) -> launchMusicBackup("import"))
+                .create();
+            showPlayerDialog(restoreDialog);
+        });
 
         TextView uninstallWarning = text(
             "Importante: a biblioteca interna é protegida contra falhas do processo, mas o Android apaga dados privados ao desinstalar o app. Exporte um backup para Documentos, cartão SD ou outro local seguro.",
@@ -3848,9 +5269,9 @@ public class FloatingPlayerService extends Service {
     private void buildSleepTimerModule() {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
-        playerModuleScreen.addView(text("TEMPORIZADOR DE DESLIGAMENTO", 14,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(42)));
-        TextView status = text("Sem temporizador ativo.", 12, Color.rgb(190, 205, 225), false);
+        playerModuleScreen.addView(text("CRONÔMETRO DE REPRODUÇÃO", 14,
+            Color.rgb(255, 77, 98), true), new LinearLayout.LayoutParams(-1, dp(42)));
+        TextView status = text("Sem temporizador ativo.", 12, Color.rgb(166, 157, 140), false);
         playerModuleScreen.addView(status, new LinearLayout.LayoutParams(-1, dp(38)));
         int[] minutes = new int[]{15, 30, 45, 60, 90};
         for (int value : minutes) {
@@ -3907,7 +5328,7 @@ public class FloatingPlayerService extends Service {
                     timerDialog.dismiss();
                 });
             });
-            timerDialog.show();
+            showPlayerDialog(timerDialog);
         });
         Button cancel = button("Cancelar temporizador");
         playerModuleScreen.addView(cancel, new LinearLayout.LayoutParams(-1, dp(44)));
@@ -3922,6 +5343,59 @@ public class FloatingPlayerService extends Service {
             long remaining = (sleepTimerDeadline - System.currentTimeMillis()) / 60000L;
             status.setText("Temporizador ativo: aproximadamente " + remaining + " minuto(s).");
         }
+    }
+
+
+    private String formatChronometerTime(long millis) {
+        long totalSeconds = Math.max(0L, millis) / 1000L;
+        long hours = totalSeconds / 3600L;
+        long minutes = (totalSeconds % 3600L) / 60L;
+        long seconds = totalSeconds % 60L;
+        long centiseconds = (Math.max(0L, millis) % 1000L) / 10L;
+        return String.format(java.util.Locale.getDefault(), "%02d:%02d:%02d.%02d",
+            hours, minutes, seconds, centiseconds);
+    }
+    private long currentChronometerElapsed() {
+        return chronometerElapsedMs + (chronometerRunning
+            ? Math.max(0L, System.currentTimeMillis() - chronometerStartedAt) : 0L);
+    }
+    private void loadChronometerState() {
+        SharedPreferences p = getSharedPreferences("soundify_music", MODE_PRIVATE);
+        chronometerElapsedMs = Math.max(0L, p.getLong("chronometer_elapsed", 0L));
+        chronometerRunning = p.getBoolean("chronometer_running", false);
+        chronometerStartedAt = p.getLong("chronometer_started_at", 0L);
+        if (chronometerRunning && chronometerStartedAt > 0L) {
+            handler.removeCallbacks(chronometerTicker); handler.post(chronometerTicker);
+        } else { chronometerRunning = false; chronometerStartedAt = 0L; }
+    }
+    private void saveChronometerState() {
+        getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
+            .putLong("chronometer_elapsed", chronometerElapsedMs)
+            .putBoolean("chronometer_running", chronometerRunning)
+            .putLong("chronometer_started_at", chronometerStartedAt).apply();
+    }
+    private void toggleChronometer() {
+        if (chronometerRunning) {
+            chronometerElapsedMs = currentChronometerElapsed();
+            chronometerRunning = false; chronometerStartedAt = 0L;
+            handler.removeCallbacks(chronometerTicker);
+            if (chronometerStatus != null) chronometerStatus.setText("Cronômetro pausado");
+            if (chronometerToggleButton != null) chronometerToggleButton.setText("CONTINUAR");
+        } else {
+            chronometerRunning = true; chronometerStartedAt = System.currentTimeMillis();
+            handler.removeCallbacks(chronometerTicker); handler.post(chronometerTicker);
+            if (chronometerStatus != null) chronometerStatus.setText("Cronômetro em andamento");
+            if (chronometerToggleButton != null) chronometerToggleButton.setText("PAUSAR");
+        }
+        saveChronometerState();
+        if (chronometerDisplay != null) chronometerDisplay.setText(formatChronometerTime(currentChronometerElapsed()));
+    }
+    private void resetChronometer() {
+        chronometerRunning = false; chronometerElapsedMs = 0L; chronometerStartedAt = 0L;
+        handler.removeCallbacks(chronometerTicker); saveChronometerState();
+        if (chronometerDisplay != null) chronometerDisplay.setText(formatChronometerTime(0L));
+        if (chronometerStatus != null) chronometerStatus.setText("Pronto para começar");
+        if (chronometerToggleButton != null) chronometerToggleButton.setText("INICIAR");
     }
 
     private void scheduleSleepTimer(long durationMillis) {
@@ -3999,6 +5473,7 @@ public class FloatingPlayerService extends Service {
     }
 
     private int reconcileMusicLibrary() {
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
         String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : null;
         ArrayList<String> validTracks = new ArrayList<>();
@@ -4034,6 +5509,13 @@ public class FloatingPlayerService extends Service {
         }
         for (String uri : new ArrayList<>(playbackQueue)) if (!validTracks.contains(uri)) playbackQueue.remove(uri);
         currentMusicIndex = currentUri == null ? -1 : musicUris.indexOf(currentUri);
+        if (!persistMusicPlaylist()) {
+            snapshot.restore();
+            setMusicStatus("Não foi possível salvar a correção. Nenhuma referência foi removida.");
+            renderMusicPlaylist();
+            updateForegroundMusicNotification();
+            return -1;
+        }
         if (currentUri != null && currentMusicIndex < 0) {
             stopMusicPlayerOnly();
             getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
@@ -4041,7 +5523,6 @@ public class FloatingPlayerService extends Service {
                 .remove("session_queue").apply();
             setMusicStatus("A faixa atual não está mais disponível na biblioteca.");
         }
-        persistMusicPlaylist();
         renderMusicPlaylist();
         updateForegroundMusicNotification();
         return missing;
@@ -4050,9 +5531,9 @@ public class FloatingPlayerService extends Service {
     private void buildPlayerSettingsModule() {
         addModuleBackButton();
         playerModuleScreen.addView(text("CONFIGURAÇÕES DO REPRODUTOR", 14,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(42)));
+            Color.rgb(255, 77, 98), true), new LinearLayout.LayoutParams(-1, dp(42)));
         android.content.SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
-        TextView themeHeading = text("APARÊNCIA ADAPTATIVA", 10, Color.rgb(160, 180, 205), true);
+        TextView themeHeading = text("APARÊNCIA ADAPTATIVA", 10, Color.rgb(166, 157, 140), true);
         playerModuleScreen.addView(themeHeading, new LinearLayout.LayoutParams(-1, dp(24)));
         addPlayerThemeControls(prefsForTheme());
 
@@ -4066,7 +5547,7 @@ public class FloatingPlayerService extends Service {
         resume.setOnCheckedChangeListener((button, checked) ->
             prefs.edit().putBoolean("resume_last_track", checked).apply());
         TextView storageInfo = text("Armazenamento da biblioteca: " + formatStorageSize(calculateMusicStorageBytes()),
-            11, Color.rgb(190, 205, 225), false);
+            11, Color.rgb(166, 157, 140), false);
         storageInfo.setPadding(dp(8), dp(8), dp(8), dp(8));
         playerModuleScreen.addView(storageInfo, new LinearLayout.LayoutParams(-1, dp(38)));
         Button verifyLibrary = button("Verificar e corrigir biblioteca");
@@ -4074,8 +5555,12 @@ public class FloatingPlayerService extends Service {
         verifyLibrary.setOnClickListener(v -> {
             int missing = reconcileMusicLibrary();
             storageInfo.setText("Armazenamento da biblioteca: " + formatStorageSize(calculateMusicStorageBytes()));
-            setMusicStatus(missing == 0 ? "Biblioteca verificada: nenhum arquivo ausente."
-                : "Verificação concluída: " + missing + " referência(s) ausente(s) removida(s). Os arquivos restantes não foram apagados.");
+            if (missing < 0) {
+                setMusicStatus("A verificação não foi salva. Sua biblioteca original foi preservada.");
+            } else {
+                setMusicStatus(missing == 0 ? "Biblioteca verificada: nenhum arquivo ausente."
+                    : "Verificação concluída: " + missing + " referência(s) ausente(s) removida(s). Os arquivos restantes não foram apagados.");
+            }
         });
         CheckBox keepPosition = new CheckBox(this);
         keepPosition.setText("Salvar posição da reprodução automaticamente");
@@ -4085,7 +5570,7 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.addView(keepPosition, new LinearLayout.LayoutParams(-1, dp(52)));
         keepPosition.setOnCheckedChangeListener((button, checked) ->
             prefs.edit().putBoolean("save_playback_position", checked).apply());
-        TextView speedHeading = text("VELOCIDADE DE REPRODUÇÃO", 10, Color.rgb(160, 180, 205), true);
+        TextView speedHeading = text("VELOCIDADE DE REPRODUÇÃO", 10, Color.rgb(166, 157, 140), true);
         playerModuleScreen.addView(speedHeading, new LinearLayout.LayoutParams(-1, dp(22)));
         SeekBar speedBar = new SeekBar(this);
         speedBar.setMax(150);
@@ -4093,7 +5578,7 @@ public class FloatingPlayerService extends Service {
         speedBar.setProgress(Math.max(0, Math.min(150, Math.round((currentSpeed - 0.5f) * 100f))));
         playerModuleScreen.addView(speedBar, new LinearLayout.LayoutParams(-1, dp(34)));
         TextView speedValue = text(String.format(java.util.Locale.US, "%.2fx", currentSpeed), 11,
-            Color.rgb(103, 232, 249), true);
+            Color.rgb(255, 77, 98), true);
         playerModuleScreen.addView(speedValue, new LinearLayout.LayoutParams(-1, dp(24)));
         speedBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -4105,29 +5590,37 @@ public class FloatingPlayerService extends Service {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        TextView fadeHeading = text("TRANSIÇÕES DE ÁUDIO", 10, Color.rgb(160, 180, 205), true);
+        TextView fadeHeading = text("TRANSIÇÕES DE ÁUDIO", 10, Color.rgb(166, 157, 140), true);
         playerModuleScreen.addView(fadeHeading, new LinearLayout.LayoutParams(-1, dp(24)));
         addFadeDurationControl(prefs, "fade_in_ms", "Fade-in ao iniciar ou retomar", 500);
         addFadeDurationControl(prefs, "fade_out_ms", "Fade-out ao pausar", 500);
         addCrossfadeDurationControl(prefs);
-        TextView gestureHeading = text("GESTOS DO REPRODUTOR", 10, Color.rgb(160, 180, 205), true);
+        TextView gestureHeading = text("GESTOS DO REPRODUTOR", 10, Color.rgb(166, 157, 140), true);
         playerModuleScreen.addView(gestureHeading, new LinearLayout.LayoutParams(-1, dp(24)));
         addGesturePreference(prefs, "gesture_swipe_tracks", "Deslizar para os lados troca a faixa", true);
         addGesturePreference(prefs, "gesture_double_tap_playback", "Dois toques alternam reproduzir/pausar", true);
         addGesturePreference(prefs, "gesture_swipe_down_minimize", "Deslizar para baixo minimiza o painel", true);
         addGesturePreference(prefs, "mix_with_other_apps", "Misturar áudio com jogos e outros aplicativos", true);
         TextView note = text("Quando a mistura estiver desativada, o SOUNDIFY solicitará foco de áudio e respeitará pausas e redução de volume do Android.", 11,
-            Color.rgb(170, 190, 215), false);
+            Color.rgb(190, 180, 154), false);
         note.setPadding(dp(8), dp(10), dp(8), dp(10));
         playerModuleScreen.addView(note);
         Button clear = button("Apagar histórico de reprodução");
         playerModuleScreen.addView(clear, new LinearLayout.LayoutParams(-1, dp(44)));
-        clear.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Apagar histórico?")
-            .setNegativeButton("Cancelar", null).setPositiveButton("Apagar", (d, w) -> {
-                playbackHistory.clear();
-                persistMusicPlaylist();
-                setMusicStatus("Histórico apagado.");
-            }).show());
+        clear.setOnClickListener(v -> {
+            AlertDialog historyDialog = new AlertDialog.Builder(this).setTitle("Apagar histórico?")
+                .setNegativeButton("Cancelar", null).setPositiveButton("Apagar", (d, w) -> {
+                    MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+                    playbackHistory.clear();
+                    if (!persistMusicPlaylist()) {
+                        snapshot.restore();
+                        setMusicStatus("Não foi possível apagar o histórico. Os dados anteriores foram preservados.");
+                        return;
+                    }
+                    setMusicStatus("Histórico apagado.");
+                }).create();
+            showPlayerDialog(historyDialog);
+        });
         applyPlayerTheme();
     }
 
@@ -4149,7 +5642,7 @@ public class FloatingPlayerService extends Service {
         int selectedMode = "dark".equals(currentMode) ? 1 : ("light".equals(currentMode) ? 2 : 0);
         mode.setProgress(selectedMode);
         playerModuleScreen.addView(mode, new LinearLayout.LayoutParams(-1, dp(30)));
-        TextView modeLabel = text(labels[selectedMode], 10, Color.rgb(103, 232, 249), true);
+        TextView modeLabel = text(labels[selectedMode], 10, Color.rgb(255, 77, 98), true);
         playerModuleScreen.addView(modeLabel, new LinearLayout.LayoutParams(-1, dp(20)));
         mode.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -4163,7 +5656,7 @@ public class FloatingPlayerService extends Service {
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
 
-        String[] accentNames = {"Ciano", "Índigo", "Violeta", "Rosa", "Verde", "Laranja"};
+        String[] accentNames = {"Dourado", "Champagne", "Violeta", "Rosa", "Verde", "Âmbar"};
         SeekBar accent = new SeekBar(this);
         accent.setMax(accentNames.length - 1);
         int accentIndex = Math.max(0, Math.min(accentNames.length - 1,
@@ -4171,7 +5664,7 @@ public class FloatingPlayerService extends Service {
         accent.setProgress(accentIndex);
         playerModuleScreen.addView(accent, new LinearLayout.LayoutParams(-1, dp(30)));
         TextView accentLabel = text("Cor de destaque: " + accentNames[accentIndex], 10,
-            Color.rgb(103, 232, 249), true);
+            Color.rgb(255, 77, 98), true);
         playerModuleScreen.addView(accentLabel, new LinearLayout.LayoutParams(-1, dp(20)));
         accent.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -4194,7 +5687,7 @@ public class FloatingPlayerService extends Service {
         control.setProgress(Math.max(0, Math.min(20, prefs.getInt(key, defaultMs) / 100)));
         playerModuleScreen.addView(control, new LinearLayout.LayoutParams(-1, dp(32)));
         TextView value = text(control.getProgress() * 100 + " ms", 10,
-            Color.rgb(103, 232, 249), true);
+            Color.rgb(255, 77, 98), true);
         playerModuleScreen.addView(value, new LinearLayout.LayoutParams(-1, dp(20)));
         control.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -4220,7 +5713,7 @@ public class FloatingPlayerService extends Service {
         control.setProgress(selected);
         playerModuleScreen.addView(control, new LinearLayout.LayoutParams(-1, dp(32)));
         TextView value = text(values[selected] == 0 ? "Desativado" : (values[selected] / 1000) + " s",
-            10, Color.rgb(103, 232, 249), true);
+            10, Color.rgb(255, 77, 98), true);
         playerModuleScreen.addView(value, new LinearLayout.LayoutParams(-1, dp(20)));
         control.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -4248,18 +5741,22 @@ public class FloatingPlayerService extends Service {
     private void animateScreenIn(View view) {
         if (view == null) return;
         view.animate().cancel();
-        view.setAlpha(0f);
-        view.setTranslationY(dp(8));
-        view.animate().alpha(1f).translationY(0f).setDuration(170L).start();
+        view.setAlpha(0.94f);
+        view.setTranslationY(dp(3));
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(110L)
+            .start();
     }
 
     private void buildNotesModule() {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("ANOTAÇÕES", 15,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(38)));
+            Color.rgb(255, 77, 98), true), new LinearLayout.LayoutParams(-1, dp(38)));
         playerModuleScreen.addView(text("Suas notas são salvas automaticamente neste aparelho.",
-            11, Color.rgb(190, 205, 225), false),
+            11, Color.rgb(166, 157, 140), false),
             new LinearLayout.LayoutParams(-1, dp(34)));
 
         SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
@@ -4275,7 +5772,7 @@ public class FloatingPlayerService extends Service {
         notesInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
             | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        notesInput.setBackground(background(Color.rgb(12, 24, 40), Color.rgb(45, 83, 119), 12));
+        notesInput.setBackground(background(Color.rgb(18, 17, 15), Color.rgb(99, 37, 52), 12));
         notesInput.setText(prefs.getString("floating_notes_text", ""));
         LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(-1, dp(190));
         inputParams.topMargin = dp(8);
@@ -4293,17 +5790,17 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
         playerModuleScreen.addView(text("VISUALIZADOR DE ÁUDIO", 15,
-            Color.rgb(103, 232, 249), true), new LinearLayout.LayoutParams(-1, dp(42)));
+            Color.rgb(255, 77, 98), true), new LinearLayout.LayoutParams(-1, dp(42)));
         if (musicPlayer == null) {
             playerModuleScreen.addView(text("Inicie uma música para visualizar o sinal de áudio.", 12,
-                Color.rgb(190, 205, 225), false));
+                Color.rgb(166, 157, 140), false));
             return;
         }
         if (!visualizerPermissionGranted && Build.VERSION.SDK_INT >= 23
                 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                     != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             playerModuleScreen.addView(text("O Android exige a permissão de áudio para capturar a forma de onda da sessão do reprodutor. Ela será solicitada somente quando você abrir este módulo.", 11,
-                Color.rgb(190, 205, 225), false));
+                Color.rgb(166, 157, 140), false));
             Button grant = button("Autorizar visualizador");
             playerModuleScreen.addView(grant, new LinearLayout.LayoutParams(-1, dp(44)));
             grant.setOnClickListener(v -> launchMusicFeature("visualizer", null));
@@ -4315,7 +5812,7 @@ public class FloatingPlayerService extends Service {
         viewParams.topMargin = dp(14);
         playerModuleScreen.addView(visualizerBarsView, viewParams);
         TextView description = text("Visualização da forma de onda da sessão de áudio atual.", 11,
-            Color.rgb(160, 180, 205), false);
+            Color.rgb(166, 157, 140), false);
         playerModuleScreen.addView(description);
         attachMusicVisualizer();
     }
@@ -4357,7 +5854,7 @@ public class FloatingPlayerService extends Service {
         private byte[] waveform = new byte[0];
         VisualizerBarsView(Context context) {
             super(context);
-            setBackground(background(Color.rgb(7, 15, 29), Color.rgb(37, 83, 119), 14));
+            setBackground(background(Color.rgb(10, 10, 9), Color.rgb(83, 66, 37), 14));
         }
         void setWaveform(byte[] value) { waveform = value == null ? new byte[0] : value; invalidate(); }
         @Override protected void onDraw(Canvas canvas) {
@@ -4365,7 +5862,7 @@ public class FloatingPlayerService extends Service {
             if (waveform.length == 0) return;
             int bars = Math.min(48, waveform.length / 2);
             float cell = getWidth() / (float) Math.max(1, bars);
-            paint.setColor(Color.rgb(56, 189, 248));
+            paint.setColor(Color.rgb(255, 77, 98));
             paint.setStrokeWidth(Math.max(dp(2), cell * 0.58f));
             for (int i = 0; i < bars; i++) {
                 int sample = waveform[i * waveform.length / bars] & 0xff;
@@ -4457,7 +5954,8 @@ public class FloatingPlayerService extends Service {
         playlistContainer = null; musicStatus = null; musicPlayButton = null; musicSearchInput = null;
         lyricsDisplay = null; lyricsScroll = null;
         musicSeekBar = null; musicVolumeBar = null; playbackTimeText = null; userSeeking = false;
-        nowPlayingTitle = null; nowPlayingSubtitle = null; nowPlayingGestureSurface = null;
+        nowPlayingTitle = null; nowPlayingSubtitle = null; nowPlayingCover = null;
+        nowPlayingFavoriteButton = null; nowPlayingCoverKey = ""; nowPlayingGestureSurface = null;
         playerGestureController = null;
         handler.removeCallbacks(playbackProgressTask);
     }
@@ -4466,8 +5964,14 @@ public class FloatingPlayerService extends Service {
         serviceDestroyed = true;
         closePanel();
         if (bubble != null) {
-            try { windowManager.removeView(bubble); } catch (Exception ignored) { }
+            try {
+                if (bubbleAttached && windowManager != null) windowManager.removeView(bubble);
+            } catch (RuntimeException error) {
+                android.util.Log.w("SOUNDIFY_OVERLAY", "Falha ao remover a bolha no encerramento", error);
+            }
+            bubbleAttached = false;
             bubble = null;
+            bubbleParams = null;
         }
         persistPlaybackSession();
         try {

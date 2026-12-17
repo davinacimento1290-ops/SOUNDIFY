@@ -5,6 +5,10 @@ on:
     branches:
       - migration/player-core
       - feature/ai-language
+      - integration/global-floating
+  pull_request:
+    branches:
+      - feature/ai-language
   workflow_dispatch:
 
 permissions:

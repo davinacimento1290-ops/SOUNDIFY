@@ -30,8 +30,8 @@ final class PlayerThemeManager {
     }
 
     private static final int[] ACCENTS = {
-        Color.rgb(56, 189, 248), Color.rgb(99, 102, 241), Color.rgb(168, 85, 247),
-        Color.rgb(236, 72, 153), Color.rgb(34, 197, 94), Color.rgb(249, 115, 22)
+        Color.rgb(214, 177, 92), Color.rgb(168, 142, 84), Color.rgb(168, 85, 247),
+        Color.rgb(236, 72, 153), Color.rgb(119, 148, 112), Color.rgb(190, 130, 66)
     };
     private static final int OLD_ACCENT = Color.rgb(103, 232, 249);
     private static final int OLD_MUTED = Color.rgb(160, 180, 205);
@@ -49,8 +49,8 @@ final class PlayerThemeManager {
         return light
             ? new Palette(Color.rgb(242, 246, 252), Color.WHITE, Color.rgb(18, 29, 45),
                 Color.rgb(91, 107, 128), ACCENTS[accentIndex])
-            : new Palette(Color.rgb(7, 13, 25), Color.rgb(14, 27, 45), Color.WHITE,
-                Color.rgb(160, 180, 205), ACCENTS[accentIndex]);
+            : new Palette(Color.rgb(8, 9, 11), Color.rgb(22, 21, 18), Color.rgb(245, 241, 231),
+                Color.rgb(166, 157, 140), ACCENTS[accentIndex]);
     }
 
     static void apply(Context context, SharedPreferences preferences, View... roots) {
