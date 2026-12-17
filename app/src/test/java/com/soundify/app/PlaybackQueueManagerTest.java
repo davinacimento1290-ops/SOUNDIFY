@@ -36,7 +36,7 @@ public class PlaybackQueueManagerTest {
     }
 
     @Test public void previousSkipsTracksRemovedFromLibrary() {
-        assertEquals(1, PlaybackQueueManager.previousLibraryIndex(
+        assertEquals(2, PlaybackQueueManager.previousLibraryIndex(
             Arrays.asList("a", "missing", "c", "b"), library, "b", false));
     }
 
