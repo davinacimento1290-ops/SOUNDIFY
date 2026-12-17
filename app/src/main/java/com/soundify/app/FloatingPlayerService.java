@@ -1887,6 +1887,9 @@ public class FloatingPlayerService extends Service {
             handler.post(() -> {
                 if (serviceDestroyed) return;
                 MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+                String activeUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+                    ? musicUris.get(currentMusicIndex) : null;
+                boolean activeTrackMovedToTrash = false;
                 int restored = 0;
                 for (String uri : recovered.keySet()) {
                     if (musicTrashUris.contains(uri) || musicUris.contains(uri)) continue;
@@ -1912,6 +1915,7 @@ public class FloatingPlayerService extends Service {
                         int previousIndex = musicUris.indexOf(previousUri);
                         musicUris.remove(previousUri);
                         musicTrashUris.add(uri);
+                        if (previousUri.equals(activeUri)) activeTrackMovedToTrash = true;
                         if (previousIndex >= 0) {
                             if (currentMusicIndex == previousIndex) currentMusicIndex = -1;
                             else if (currentMusicIndex > previousIndex) currentMusicIndex--;
@@ -1927,6 +1931,11 @@ public class FloatingPlayerService extends Service {
                         }
                         String previousLyrics = trackLyrics.remove(previousUri);
                         if (previousLyrics != null) trackLyrics.put(uri, previousLyrics);
+                        long previousLookup = lyricLookupChecked.optLong(previousUri, 0L);
+                        lyricLookupChecked.remove(previousUri);
+                        if (previousLookup > 0L) {
+                            try { lyricLookupChecked.put(uri, previousLookup); } catch (Exception ignored) { }
+                        }
                         JSONObject previousMetadata = musicMetadata.remove(previousUri);
                         musicMetadata.put(uri, previousMetadata == null ? recovered.get(uri) : previousMetadata);
                         for (JSONObject historyEntry : playbackHistory) {
@@ -1945,6 +1954,12 @@ public class FloatingPlayerService extends Service {
                     snapshot.restore();
                     setMusicStatus("Um arquivo da lixeira foi recuperado, mas o índice não pôde ser salvo. Ele será verificado novamente.");
                     return;
+                }
+                if (activeTrackMovedToTrash) {
+                    stopMusicPlayerOnly();
+                    getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
+                        .remove("session_uri").remove("session_position").remove("session_playing")
+                        .remove("session_queue").apply();
                 }
                 setMusicStatus(restored + " arquivo(s) recuperado(s) na lixeira após uma interrupção.");
                 if (panelOpen) renderMusicPlaylist();
