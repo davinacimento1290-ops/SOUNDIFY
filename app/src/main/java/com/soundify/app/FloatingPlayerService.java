@@ -1541,7 +1541,9 @@ public class FloatingPlayerService extends Service {
             final int count = imported;
             final int lrcCount = importedLrc;
             final String error = failure;
+            if (serviceDestroyed) return; // completed files are recovered as orphans on next service start
             handler.post(() -> {
+                if (serviceDestroyed) return;
                 for (String importedUri : importedUris) {
                     if (!musicUris.contains(importedUri)) {
                         musicUris.add(importedUri);
@@ -4034,7 +4036,15 @@ public class FloatingPlayerService extends Service {
                     throw new Exception("Não foi possível salvar a capa.");
                 }
                 final File savedTarget = target;
+                if (serviceDestroyed) {
+                    savedTarget.delete();
+                    return;
+                }
                 handler.post(() -> {
+                    if (serviceDestroyed || !musicUris.contains(trackUri)) {
+                        savedTarget.delete();
+                        return;
+                    }
                     JSONObject metadata = metadataFor(trackUri);
                     String oldPath = metadata.optString("coverPath", "");
                     try {
