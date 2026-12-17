@@ -2528,7 +2528,7 @@ public class FloatingPlayerService extends Service {
         updateForegroundMusicNotification();
     }
 
-    private void showMusicTrash() {    private void showMusicTrash() {
+    private void showMusicTrash() {
         try {
             ArrayList<String> snapshot = new ArrayList<>(musicTrashUris);
             if (snapshot.isEmpty()) {
@@ -2630,7 +2630,7 @@ public class FloatingPlayerService extends Service {
         return newUri;
     }
 
-    private void confirmPermanentDelete(String uri) {    private void confirmPermanentDelete(String uri) {
+    private void confirmPermanentDelete(String uri) {
         if (uri == null || !musicTrashUris.contains(uri)) return;
         try {
             AlertDialog dialog = new AlertDialog.Builder(this)
@@ -2686,7 +2686,7 @@ public class FloatingPlayerService extends Service {
         if (panelOpen) renderMusicPlaylist();
     }
 
-    private void showPlaylistsDialog() {    private void showPlaylistsDialog() {
+    private void showPlaylistsDialog() {
         try {
             ArrayList<String> names = new ArrayList<>(musicPlaylists.keySet());
             ArrayList<String> options = new ArrayList<>(names);
@@ -3107,7 +3107,7 @@ public class FloatingPlayerService extends Service {
         }
     }
 
-    private void buildEqualizerModule() {    private void buildEqualizerModule() {
+    private void buildEqualizerModule() {
         playerModuleScreen.removeAllViews();
         Button back = button("‹  Voltar à central");
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
