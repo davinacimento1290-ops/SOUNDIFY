@@ -2896,40 +2896,60 @@ public class FloatingPlayerService extends Service {
         }
         EditText input = new EditText(this);
         input.setSingleLine(true);
+        input.setFilters(new android.text.InputFilter[]{
+            new android.text.InputFilter.LengthFilter(48)
+        });
         input.setText(oldName);
+        input.setSelection(input.getText().length());
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Renomear playlist").setView(input)
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Salvar", (d, which) -> {
-                String newName = input.getText() == null ? "" : input.getText().toString().trim();
-                boolean duplicate = false;
-                for (String existing : musicPlaylists.keySet()) {
-                    if (!existing.equals(oldName) && existing.equalsIgnoreCase(newName)) {
-                        duplicate = true;
-                        break;
-                    }
+            .setPositiveButton("Salvar", null)
+            .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String newName = input.getText() == null ? "" : input.getText().toString().trim();
+            boolean duplicate = false;
+            for (String existing : musicPlaylists.keySet()) {
+                if (!existing.equals(oldName) && existing.equalsIgnoreCase(newName)) {
+                    duplicate = true;
+                    break;
                 }
-                if (newName.isEmpty() || newName.length() > 48 || duplicate) {
-                    setMusicStatus("Nome vazio, muito longo ou já utilizado.");
-                    input.setError("Escolha um nome diferente (até 48 caracteres).");
-                    return;
-                }
-                ArrayList<String> tracks = musicPlaylists.get(oldName);
-                if (tracks == null) {
-                    setMusicStatus("Esta playlist não está mais disponível.");
-                    return;
-                }
-                musicPlaylists.remove(oldName);
-                musicPlaylists.put(newName, tracks);
-                if (!persistMusicCollections()) {
-                    musicPlaylists.remove(newName);
-                    musicPlaylists.put(oldName, tracks);
-                    setMusicStatus("Falha ao salvar o novo nome. A playlist foi restaurada.");
-                    return;
-                }
-                showPlaylistsDialog();
-                if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) buildPlaylistsModule();
-            }).create();
+            }
+            if (newName.isEmpty() || duplicate) {
+                input.setError("Digite um nome válido e ainda não utilizado.");
+                return;
+            }
+            ArrayList<String> tracks = musicPlaylists.get(oldName);
+            if (tracks == null) {
+                setMusicStatus("Esta playlist não está mais disponível.");
+                dialog.dismiss();
+                return;
+            }
+            if (newName.equals(oldName)) {
+                dialog.dismiss();
+                return;
+            }
+            musicPlaylists.remove(oldName);
+            musicPlaylists.put(newName, tracks);
+            if (!persistMusicCollections()) {
+                musicPlaylists.remove(newName);
+                musicPlaylists.put(oldName, tracks);
+                setMusicStatus("Falha ao salvar o novo nome. A playlist foi restaurada.");
+                return;
+            }
+            dialog.dismiss();
+            setMusicStatus("Playlist renomeada para " + newName + ".");
+            showPlaylistsDialog();
+            if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
+                buildPlaylistsModule();
+            }
+        }));
         showPlayerDialog(dialog);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        input.requestFocus();
     }
 
     private void confirmDeleteMusicPlaylist(String name) {
