@@ -99,6 +99,7 @@ public class FloatingPlayerService extends Service {
     private TextView bubble;
     private View panel;
     private WindowManager.LayoutParams bubbleParams;
+    private boolean bubbleAttached = false;
     private ProgressBar progressBar;
     private LinearLayout playerContent;
     private LinearLayout playerHome;
@@ -516,42 +517,83 @@ public class FloatingPlayerService extends Service {
             private int startX, startY;
             private float downX, downY;
             private boolean moved;
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                switch (e.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
-                        startX = bubbleParams.x; startY = bubbleParams.y;
-                        downX = e.getRawX(); downY = e.getRawY(); moved = false;
+            private boolean gestureActive;
+
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                if (serviceDestroyed || !bubbleAttached || bubble == null || bubbleParams == null
+                        || windowManager == null || event == null) return true;
+                final int action = event.getActionMasked();
+                try {
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        startX = bubbleParams.x;
+                        startY = bubbleParams.y;
+                        downX = event.getRawX();
+                        downY = event.getRawY();
+                        moved = false;
+                        gestureActive = true;
                         return true;
-                    case MotionEvent.ACTION_MOVE:
-                        int dx = (int)(e.getRawX() - downX), dy = (int)(e.getRawY() - downY);
+                    }
+                    if (!gestureActive) return true;
+                    if (action == MotionEvent.ACTION_MOVE) {
+                        int dx = Math.round(event.getRawX() - downX);
+                        int dy = Math.round(event.getRawY() - downY);
                         if (Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4)) moved = true;
-                        bubbleParams.x = startX + dx; bubbleParams.y = startY + dy;
-                        try { windowManager.updateViewLayout(bubble, bubbleParams); } catch (Exception ignored) { }
+                        if (!moved) return true;
+                        WindowManager.LayoutParams params = bubbleParams;
+                        TextView target = bubble;
+                        if (params == null || target == null || !bubbleAttached) return true;
+                        params.x = startX + dx;
+                        params.y = startY + dy;
+                        windowManager.updateViewLayout(target, params);
                         return true;
-                    case MotionEvent.ACTION_UP:
-                        if (!moved) openPanel();
-                        else snapBubbleToEdge();
+                    }
+                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        boolean wasMoved = moved;
+                        gestureActive = false;
+                        if (wasMoved) snapBubbleToEdge();
+                        else if (action == MotionEvent.ACTION_UP) openPanel();
                         return true;
-                    default: return true;
+                    }
+                    return true;
+                } catch (RuntimeException error) {
+                    gestureActive = false;
+                    android.util.Log.w("SOUNDIFY_OVERLAY",
+                        "Falha isolada durante gesto da bolha flutuante", error);
+                    return true;
                 }
             }
         });
-        try { windowManager.addView(bubble, bubbleParams); }
-        catch (Exception e) { bubble = null; stopSelf(); }
+        try {
+            windowManager.addView(bubble, bubbleParams);
+            bubbleAttached = true;
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_OVERLAY", "Não foi possível anexar a bolha flutuante", error);
+            bubbleAttached = false;
+            bubble = null;
+            bubbleParams = null;
+            stopSelf();
+        }
     }
 
     private void snapBubbleToEdge() {
-        if (bubble == null || bubbleParams == null) return;
-        int screenWidth = getResources().getDisplayMetrics().widthPixels;
-        int screenHeight = getResources().getDisplayMetrics().heightPixels;
-        int targetX = bubbleParams.x + dp(29) < screenWidth / 2 ? dp(8) : screenWidth - dp(66);
-        int targetY = Math.max(dp(24), Math.min(screenHeight - dp(90), bubbleParams.y));
-        int startX = bubbleParams.x;
-        bubbleParams.y = targetY;
-        bubbleParams.x = targetX;
-        try { windowManager.updateViewLayout(bubble, bubbleParams); } catch (Exception ignored) { }
-        getSharedPreferences("SOUNDIFY_ui", MODE_PRIVATE).edit()
-            .putInt("bubble_x", targetX).putInt("bubble_y", targetY).apply();
+        TextView target = bubble;
+        WindowManager.LayoutParams params = bubbleParams;
+        if (!bubbleAttached || target == null || params == null || windowManager == null) return;
+        try {
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            int screenHeight = getResources().getDisplayMetrics().heightPixels;
+            int maxX = Math.max(dp(8), screenWidth - dp(66));
+            int maxY = Math.max(dp(24), screenHeight - dp(90));
+            int targetX = params.x + dp(29) < screenWidth / 2 ? dp(8) : maxX;
+            int targetY = Math.max(dp(24), Math.min(maxY, params.y));
+            params.x = targetX;
+            params.y = targetY;
+            windowManager.updateViewLayout(target, params);
+            getSharedPreferences("SOUNDIFY_ui", MODE_PRIVATE).edit()
+                .putInt("bubble_x", targetX).putInt("bubble_y", targetY).apply();
+        } catch (RuntimeException error) {
+            android.util.Log.w("SOUNDIFY_OVERLAY", "Falha ao ajustar a posição da bolha", error);
+        }
     }
 
     private void openPanel() {
@@ -2252,7 +2294,8 @@ public class FloatingPlayerService extends Service {
                 playMusic(index);
             });
             item.setOnLongClickListener(v -> {
-                showTrackOptions(index);
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                showTrackOptionsForUri(uri);
                 return true;
             });
         }
@@ -2265,19 +2308,36 @@ public class FloatingPlayerService extends Service {
         }
     }
 
-    private void showTrackOptions(int index) {
-        if (index < 0 || index >= musicUris.size()) return;
-        new AlertDialog.Builder(this)
-            .setTitle(trackTitle(musicUris.get(index)))
-            .setItems(new String[]{"Editar informações", "Selecionar capa pela galeria",
-                "Adicionar/remover dos favoritos", "Adicionar a uma playlist", "Mover para a lixeira"}, (dialog, choice) -> {
-                String uri = musicUris.get(index);
-                if (choice == 0) showEditMusicMetadata(index);
-                else if (choice == 1) requestMusicCover(uri);
-                else if (choice == 2) toggleFavorite(uri);
-                else if (choice == 3) showAddTrackToPlaylist(uri);
-                else moveTrackToTrash(index);
-            }).show();
+    private void showTrackOptionsForUri(String uri) {
+        if (uri == null || !musicUris.contains(uri)) return;
+        try {
+            new AlertDialog.Builder(this)
+                .setTitle(trackTitle(uri))
+                .setItems(new String[]{"Editar informações", "Selecionar capa pela galeria",
+                    "Adicionar/remover dos favoritos", "Adicionar a uma playlist", "Mover para a lixeira"},
+                    (dialog, choice) -> {
+                        int currentIndex = musicUris.indexOf(uri);
+                        if (currentIndex < 0) {
+                            setMusicStatus("Essa música não está mais na biblioteca.");
+                            return;
+                        }
+                        try {
+                            if (choice == 0) showEditMusicMetadata(currentIndex);
+                            else if (choice == 1) requestMusicCover(uri);
+                            else if (choice == 2) toggleFavorite(uri);
+                            else if (choice == 3) showAddTrackToPlaylist(uri);
+                            else if (choice == 4) moveTrackToTrash(currentIndex);
+                        } catch (RuntimeException error) {
+                            setMusicStatus("Não foi possível executar essa opção. A biblioteca foi preservada.");
+                            android.util.Log.e("SOUNDIFY_LIBRARY", "Falha nas opções da faixa", error);
+                        }
+                    })
+                .setNegativeButton("Cancelar", null)
+                .show();
+        } catch (RuntimeException error) {
+            setMusicStatus("Não foi possível abrir as opções da música. Tente novamente.");
+            android.util.Log.e("SOUNDIFY_LIBRARY", "Falha ao abrir opções da faixa", error);
+        }
     }
 
     private File fileFromMusicUri(String uri) {
@@ -4874,8 +4934,14 @@ public class FloatingPlayerService extends Service {
         serviceDestroyed = true;
         closePanel();
         if (bubble != null) {
-            try { windowManager.removeView(bubble); } catch (Exception ignored) { }
+            try {
+                if (bubbleAttached && windowManager != null) windowManager.removeView(bubble);
+            } catch (RuntimeException error) {
+                android.util.Log.w("SOUNDIFY_OVERLAY", "Falha ao remover a bolha no encerramento", error);
+            }
+            bubbleAttached = false;
             bubble = null;
+            bubbleParams = null;
         }
         persistPlaybackSession();
         try {
