@@ -688,7 +688,7 @@ public class FloatingPlayerService extends Service {
         // Central de módulos: cada recurso abre sua própria tela dentro do Reprodutor.
         playerHome = new LinearLayout(this);
         playerHome.setOrientation(LinearLayout.VERTICAL);
-        TextView playerHeading = text("CENTRAL DE ÁUDIO", 17, Color.rgb(255, 77, 98), true);
+        TextView playerHeading = text("SEU ESPAÇO MUSICAL", 16, Color.rgb(255, 111, 130), true);
         playerHome.addView(playerHeading, new LinearLayout.LayoutParams(-1, dp(34)));
         TextView playerHint = text("Reprodução, coleções e ferramentas em um só lugar.", 11,
             Color.rgb(166, 157, 140), false);
@@ -697,7 +697,7 @@ public class FloatingPlayerService extends Service {
         LinearLayout homeNowPlaying = new LinearLayout(this);
         homeNowPlaying.setGravity(Gravity.CENTER_VERTICAL);
         homeNowPlaying.setPadding(dp(11), dp(9), dp(10), dp(9));
-        homeNowPlaying.setBackground(background(Color.rgb(27, 19, 24), Color.rgb(83, 42, 52), 16));
+        homeNowPlaying.setBackground(background(Color.rgb(39, 20, 29), Color.rgb(112, 48, 65), 17));
         LinearLayout.LayoutParams homeNowPlayingParams =
             new LinearLayout.LayoutParams(-1, dp(68));
         homeNowPlayingParams.topMargin = dp(7);
@@ -728,8 +728,8 @@ public class FloatingPlayerService extends Service {
         // Atalho persistente de repetição na central do player flutuante.
         Button floatingRepeatButton = button(repeatMode == 2 ? "↻  Repetição da faixa · Ativa"
             : "↻  Repetição da faixa · Desativada");
-        LinearLayout.LayoutParams floatingRepeatParams = new LinearLayout.LayoutParams(-2, dp(36));
-        floatingRepeatParams.gravity = Gravity.END;
+        LinearLayout.LayoutParams floatingRepeatParams = new LinearLayout.LayoutParams(-1, dp(38));
+        floatingRepeatParams.gravity = Gravity.CENTER_HORIZONTAL;
         floatingRepeatParams.setMargins(0, dp(1), 0, dp(8));
         playerHome.addView(floatingRepeatButton, floatingRepeatParams);
         floatingRepeatButton.setOnClickListener(v -> {
@@ -1036,66 +1036,78 @@ public class FloatingPlayerService extends Service {
     }
 
     private void addPlayerModuleRow(LinearLayout parent, String[] icons, String[] labels, String[] modules) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(102));
-        rowParams.topMargin = dp(7);
-        parent.addView(row, rowParams);
-        for (int i = 0; i < labels.length; i++) {
-            final String module = modules[i];
-            final String label = labels[i];
-            LinearLayout tile = new LinearLayout(this);
-            tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER_VERTICAL);
-            tile.setPadding(dp(9), dp(8), dp(7), dp(7));
-            GradientDrawable tileSurface = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.rgb(39, 25, 30), Color.rgb(17, 17, 19)});
-            tileSurface.setCornerRadius(dp(17));
-            tileSurface.setStroke(dp(1), Color.rgb(69, 43, 51));
-            tile.setBackground(tileSurface);
-            tile.setElevation(dp(2));
-            tile.setClickable(true);
-            tile.setFocusable(true);
-            if (Build.VERSION.SDK_INT >= 21) tile.setStateListAnimator(null);
+        float density = getResources().getDisplayMetrics().density;
+        float screenWidthDp = getResources().getDisplayMetrics().widthPixels / density;
+        float contentWidthDp = screenWidthDp - 48f;
+        int columns = contentWidthDp < 290f ? 1 : contentWidthDp < 500f ? 2 : 3;
+        for (int start = 0; start < labels.length; start += columns) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1,
+                dp(columns == 1 ? 76 : 100));
+            rowParams.topMargin = dp(7);
+            parent.addView(row, rowParams);
+            int end = Math.min(labels.length, start + columns);
+            for (int i = start; i < end; i++) {
+                final String module = modules[i];
+                final String label = labels[i];
+                LinearLayout tile = new LinearLayout(this);
+                tile.setOrientation(columns == 1 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER_VERTICAL);
+                tile.setPadding(dp(10), dp(8), dp(9), dp(8));
+                GradientDrawable tileSurface = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{Color.rgb(43, 23, 31), Color.rgb(17, 17, 20)});
+                tileSurface.setCornerRadius(dp(16));
+                tileSurface.setStroke(dp(1), Color.rgb(82, 43, 55));
+                tile.setBackground(tileSurface);
+                tile.setClickable(true);
+                tile.setFocusable(true);
+                if (Build.VERSION.SDK_INT >= 21) tile.setStateListAnimator(null);
 
-            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, -1, 1);
-            tileParams.setMargins(dp(3), 0, dp(3), 0);
-            row.addView(tile, tileParams);
+                LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, -1, 1);
+                tileParams.setMargins(dp(3), 0, dp(3), 0);
+                row.addView(tile, tileParams);
 
-            LinearLayout iconHolder = new LinearLayout(this);
-            iconHolder.setGravity(Gravity.CENTER);
-            GradientDrawable iconSurface = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.rgb(91, 31, 47), Color.rgb(43, 22, 30)});
-            iconSurface.setCornerRadius(dp(13));
-            iconSurface.setStroke(dp(1), Color.rgb(117, 48, 65));
-            iconHolder.setBackground(iconSurface);
-            tile.addView(iconHolder, new LinearLayout.LayoutParams(dp(42), dp(40)));
+                LinearLayout iconHolder = new LinearLayout(this);
+                iconHolder.setGravity(Gravity.CENTER);
+                GradientDrawable iconSurface = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{Color.rgb(105, 32, 52), Color.rgb(43, 20, 29)});
+                iconSurface.setCornerRadius(dp(12));
+                iconSurface.setStroke(dp(1), Color.rgb(130, 51, 70));
+                iconHolder.setBackground(iconSurface);
+                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(40), dp(40));
+                if (columns == 1) iconParams.rightMargin = dp(11);
+                tile.addView(iconHolder, iconParams);
 
-            TextView icon = text(icons[i], 22, Color.rgb(255, 111, 130), true);
-            icon.setGravity(Gravity.CENTER);
-            iconHolder.addView(icon, new LinearLayout.LayoutParams(-1, -1));
+                TextView icon = text(icons[i], 21, Color.rgb(255, 121, 140), true);
+                icon.setGravity(Gravity.CENTER);
+                iconHolder.addView(icon, new LinearLayout.LayoutParams(-1, -1));
 
-            TextView title = text(label, 10, Color.WHITE, true);
-            title.setGravity(Gravity.CENTER_VERTICAL);
-            title.setMaxLines(1);
-            title.setSingleLine(true);
-            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, dp(23));
-            titleParams.topMargin = dp(6);
-            tile.addView(title, titleParams);
+                LinearLayout copy = new LinearLayout(this);
+                copy.setOrientation(LinearLayout.VERTICAL);
+                copy.setGravity(Gravity.CENTER_VERTICAL);
+                tile.addView(copy, new LinearLayout.LayoutParams(columns == 1 ? 0 : -1, -2,
+                    columns == 1 ? 1 : 0));
 
-            TextView hint = text(playerModuleHint(module), 8, Color.rgb(164, 151, 155), false);
-            hint.setMaxLines(1);
-            hint.setSingleLine(true);
-            hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            tile.addView(hint, new LinearLayout.LayoutParams(-1, dp(14)));
-            tile.setOnClickListener(v -> openPlayerModule(module, label));
-        }
-        for (int i = labels.length; i < 3; i++) {
-            View spacer = new View(this);
-            row.addView(spacer, new LinearLayout.LayoutParams(0, -1, 1));
+                TextView title = text(label, columns == 1 ? 12 : 10, Color.WHITE, true);
+                title.setMaxLines(1);
+                title.setSingleLine(true);
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                copy.addView(title, new LinearLayout.LayoutParams(-1, dp(22)));
+
+                TextView hint = text(playerModuleHint(module), 9, Color.rgb(174, 151, 159), false);
+                hint.setMaxLines(1);
+                hint.setSingleLine(true);
+                hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                copy.addView(hint, new LinearLayout.LayoutParams(-1, dp(17)));
+                tile.setOnClickListener(v -> openPlayerModule(module, label));
+            }
+            for (int i = end - start; i < columns; i++) {
+                View spacer = new View(this);
+                row.addView(spacer, new LinearLayout.LayoutParams(0, -1, 1));
+            }
         }
     }
 
@@ -2649,7 +2661,7 @@ public class FloatingPlayerService extends Service {
             item.setBackground(background(Color.rgb(24, 23, 20), Color.rgb(63, 38, 46), 10));
             ImageView cover = new ImageView(this);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(dp(50), dp(50));
+            LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(dp(54), dp(54));
             coverParams.rightMargin = dp(9);
             String coverPath = metadata.optString("coverPath", "");
             if (!coverPath.isEmpty()) {
@@ -2668,8 +2680,8 @@ public class FloatingPlayerService extends Service {
             itemText.setMaxLines(2);
             itemText.setEllipsize(android.text.TextUtils.TruncateAt.END);
             item.addView(itemText, new LinearLayout.LayoutParams(0, -1, 1));
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, dp(66));
-            itemParams.bottomMargin = dp(6);
+            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, dp(70));
+            itemParams.bottomMargin = dp(7);
             playlistContainer.addView(item, itemParams);
             item.setOnClickListener(v -> {
                 playbackQueue.clear();
@@ -3760,6 +3772,21 @@ public class FloatingPlayerService extends Service {
                 dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
             }
             dialog.show();
+            android.view.Window shownWindow = dialog.getWindow();
+            if (shownWindow != null) {
+                shownWindow.setBackgroundDrawable(background(Color.rgb(20, 17, 20),
+                    Color.rgb(91, 45, 59), 18));
+                int availableWidth = getResources().getDisplayMetrics().widthPixels - dp(36);
+                shownWindow.setLayout(Math.min(availableWidth, dp(460)),
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+            int accent = Color.rgb(255, 111, 130);
+            if (dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent);
+            if (dialog.getButton(AlertDialog.BUTTON_NEGATIVE) != null)
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(accent);
+            if (dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null)
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(accent);
         } catch (RuntimeException error) {
             android.util.Log.e("SOUNDIFY_DIALOG", "Falha ao exibir diálogo do player flutuante", error);
             setMusicStatus("Não foi possível abrir esta opção. Feche e abra o painel novamente.");
@@ -4428,29 +4455,81 @@ public class FloatingPlayerService extends Service {
     private void buildPlaylistsModule() {
         playerModuleScreen.removeAllViews();
         addModuleBackButton();
-        playerModuleScreen.addView(text("MINHAS PLAYLISTS", 15,
-            Color.rgb(255, 77, 98), true), new LinearLayout.LayoutParams(-1, dp(38)));
-        Button create = button("＋ Criar playlist");
-        playerModuleScreen.addView(create, new LinearLayout.LayoutParams(-1, dp(42)));
+        TextView heading = text("SUAS COLEÇÕES", 15, Color.rgb(255, 111, 130), true);
+        playerModuleScreen.addView(heading, new LinearLayout.LayoutParams(-1, dp(30)));
+        TextView hint = text("Organize suas faixas em playlists.", 10,
+            Color.rgb(174, 157, 164), false);
+        playerModuleScreen.addView(hint, new LinearLayout.LayoutParams(-1, dp(24)));
+
+        Button create = button("＋  CRIAR PLAYLIST");
+        LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(-1, dp(44));
+        createParams.topMargin = dp(4);
+        createParams.bottomMargin = dp(8);
+        playerModuleScreen.addView(create, createParams);
         create.setOnClickListener(v -> createMusicPlaylist());
+
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(2), 0, dp(8));
         scroll.addView(list);
         playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         if (musicPlaylists.isEmpty()) {
-            list.addView(text("Nenhuma playlist criada. Crie uma para organizar suas músicas.",
-                12, Color.rgb(166, 157, 140), false));
+            LinearLayout empty = new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(16), dp(22), dp(16), dp(22));
+            empty.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(76, 42, 53), 15));
+            TextView emptyTitle = text("Nenhuma playlist ainda", 13, Color.WHITE, true);
+            emptyTitle.setGravity(Gravity.CENTER);
+            empty.addView(emptyTitle);
+            TextView emptyHint = text("Crie uma coleção para separar seus estilos e momentos.", 10,
+                Color.rgb(174, 157, 164), false);
+            emptyHint.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams eh = new LinearLayout.LayoutParams(-1, -2);
+            eh.topMargin = dp(6);
+            empty.addView(emptyHint, eh);
+            list.addView(empty, new LinearLayout.LayoutParams(-1, -2));
             return;
         }
         for (String name : new ArrayList<>(musicPlaylists.keySet())) {
             ArrayList<String> tracks = musicPlaylists.get(name);
             int count = tracks == null ? 0 : tracks.size();
-            Button item = button(name + "  •  " + count + " faixa(s)");
-            item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(46));
-            p.bottomMargin = dp(5);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(11), dp(8), dp(11), dp(8));
+            item.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(73, 40, 51), 14));
+            item.setClickable(true);
+            item.setFocusable(true);
+            if (Build.VERSION.SDK_INT >= 21) item.setStateListAnimator(null);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(64));
+            p.bottomMargin = dp(7);
             list.addView(item, p);
+
+            TextView glyph = text("♫", 22, Color.rgb(255, 111, 130), true);
+            glyph.setGravity(Gravity.CENTER);
+            glyph.setBackground(background(Color.rgb(64, 25, 41), Color.rgb(121, 48, 68), 11));
+            item.addView(glyph, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setGravity(Gravity.CENTER_VERTICAL);
+            info.setPadding(dp(10), 0, 0, 0);
+            item.addView(info, new LinearLayout.LayoutParams(0, -1, 1));
+            TextView title = text(name, 12, Color.WHITE, true);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            info.addView(title, new LinearLayout.LayoutParams(-1, dp(22)));
+            TextView detail = text(count + (count == 1 ? " faixa" : " faixas") + "  ·  Toque para abrir ações",
+                9, Color.rgb(174, 157, 164), false);
+            detail.setSingleLine(true);
+            detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            info.addView(detail, new LinearLayout.LayoutParams(-1, dp(18)));
+            TextView arrow = text("›", 22, Color.rgb(255, 121, 140), true);
+            arrow.setGravity(Gravity.CENTER);
+            item.addView(arrow, new LinearLayout.LayoutParams(dp(24), dp(38)));
             item.setOnClickListener(v -> showPlaylistActions(name));
         }
     }
