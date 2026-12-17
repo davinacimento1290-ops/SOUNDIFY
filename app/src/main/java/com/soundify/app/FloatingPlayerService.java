@@ -3727,15 +3727,20 @@ public class FloatingPlayerService extends Service {
 
     private void playNextMusic() {
         if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
-        if (playbackQueue.isEmpty()) { setMusicStatus("Sua biblioteca está vazia."); return; }
-        String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
-            ? musicUris.get(currentMusicIndex) : null;
-        int position = currentUri == null ? -1 : playbackQueue.indexOf(currentUri);
-        if (repeatMode == 1 && position == playbackQueue.size() - 1) {
-            playMusic(musicUris.indexOf(playbackQueue.get(0)));
+        if (playbackQueue.isEmpty()) {
+            setMusicStatus("Sua biblioteca está vazia.");
             return;
         }
-        if (position == playbackQueue.size() - 1 && repeatMode == 0) {
+        String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+            ? musicUris.get(currentMusicIndex) : null;
+        int nextIndex = currentUri == null
+            ? PlaybackQueueManager.firstAvailableLibraryIndex(playbackQueue, musicUris)
+            : PlaybackQueueManager.nextLibraryIndex(playbackQueue, musicUris, currentUri, repeatMode == 1);
+        if (nextIndex >= 0) {
+            playMusic(nextIndex);
+            return;
+        }
+        if (currentUri != null) {
             stopMusicPlayerOnly();
             currentMusicIndex = -1;
             getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
@@ -3743,22 +3748,23 @@ public class FloatingPlayerService extends Service {
                 .remove("session_queue").apply();
             updateMusicControls("Fim da fila de reprodução.");
             updateForegroundMusicNotification();
-            return;
+        } else {
+            setMusicStatus("A fila não contém músicas disponíveis na biblioteca.");
         }
-        int nextPosition = (position + 1) % playbackQueue.size();
-        int nextIndex = musicUris.indexOf(playbackQueue.get(nextPosition));
-        if (nextIndex >= 0) playMusic(nextIndex);
     }
 
     private void playPreviousMusic() {
         if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
-        if (playbackQueue.isEmpty()) { setMusicStatus("Sua biblioteca está vazia."); return; }
+        if (playbackQueue.isEmpty()) {
+            setMusicStatus("Sua biblioteca está vazia.");
+            return;
+        }
         String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : null;
-        int position = currentUri == null ? -1 : playbackQueue.indexOf(currentUri);
-        int previousPosition = position <= 0 ? playbackQueue.size() - 1 : position - 1;
-        int previousIndex = musicUris.indexOf(playbackQueue.get(previousPosition));
+        int previousIndex = PlaybackQueueManager.previousLibraryIndex(
+            playbackQueue, musicUris, currentUri, true);
         if (previousIndex >= 0) playMusic(previousIndex);
+        else setMusicStatus("Não há outra faixa disponível antes desta na fila.");
     }
 
     private void stopMusicPlayerOnly() {
