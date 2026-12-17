@@ -1119,7 +1119,37 @@ public class FloatingPlayerService extends Service {
             Button play = button("▶");
             card.addView(play, new LinearLayout.LayoutParams(dp(48), dp(42)));
             play.setOnClickListener(v -> downloadAndPlayGlobal(item));
+            View.OnLongClickListener globalLongPress = v -> {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                showGlobalTrackActions(item);
+                return true;
+            };
+            card.setOnLongClickListener(globalLongPress);
+            info.setOnLongClickListener(globalLongPress);
+            cover.setOnLongClickListener(globalLongPress);
         }
+    }
+
+    private void showGlobalTrackActions(JSONObject item) {
+        if (item == null) return;
+        String name = item.optString("name", "Faixa GLOBAL");
+        String type = item.optString("type", "MP3").toUpperCase(java.util.Locale.ROOT);
+        long bytes = item.optLong("size_bytes", 0L);
+        String details = name + "\n" + type + (bytes > 0
+            ? " • " + String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0)
+            : " • tamanho indisponível");
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(new String[]{"Reproduzir agora", "Ver detalhes"}, (d, choice) -> {
+                if (choice == 0) downloadAndPlayGlobal(item);
+                else {
+                    AlertDialog detailsDialog = new AlertDialog.Builder(this)
+                        .setTitle("Detalhes da faixa").setMessage(details)
+                        .setPositiveButton("Fechar", null).create();
+                    showPlayerDialog(detailsDialog);
+                }
+            }).setNegativeButton("Cancelar", null).create();
+        showPlayerDialog(dialog);
     }
 
     private void downloadAndPlayGlobal(JSONObject item) {
@@ -1588,7 +1618,7 @@ public class FloatingPlayerService extends Service {
         scanExistingTracksForEmbeddedLyrics();
     }
 
-    private void persistMusicPlaylist() {
+    private boolean persistMusicPlaylist() {
         JSONArray saved = new JSONArray();
         for (String uri : musicUris) saved.put(uri);
         JSONObject metadata = new JSONObject();
@@ -1634,10 +1664,11 @@ public class FloatingPlayerService extends Service {
                 catch (Exception error) { android.util.Log.e("SOUNDIFY_VAULT", "Falha ao atualizar diário local", error); }
             });
         }
+        return committedState;
     }
 
-    private void persistMusicCollections() {
-        persistMusicPlaylist();
+    private boolean persistMusicCollections() {
+        return persistMusicPlaylist();
     }
 
 
@@ -2531,19 +2562,21 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaylistsDialog() {
-        ArrayList<String> names = new ArrayList<>(musicPlaylists.keySet());
-        ArrayList<String> options = new ArrayList<>(names);
-        options.add("＋ Criar playlist");
-        if (options.size() == 1) {
-            new AlertDialog.Builder(this).setTitle("Playlists")
-                .setItems(options.toArray(new String[0]), (dialog, which) -> createMusicPlaylist()).show();
-            return;
+        try {
+            ArrayList<String> names = new ArrayList<>(musicPlaylists.keySet());
+            ArrayList<String> options = new ArrayList<>(names);
+            options.add("＋ Criar playlist");
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(names.isEmpty() ? "Playlists" : "Suas playlists")
+                .setItems(options.toArray(new String[0]), (d, which) -> {
+                    if (which == names.size()) createMusicPlaylist();
+                    else if (which >= 0 && which < names.size()) showPlaylistActions(names.get(which));
+                }).setNegativeButton("Fechar", null).create();
+            showPlayerDialog(dialog);
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao abrir playlists", error);
+            setMusicStatus("Não foi possível abrir suas playlists.");
         }
-        new AlertDialog.Builder(this).setTitle("Suas playlists")
-            .setItems(options.toArray(new String[0]), (dialog, which) -> {
-                if (which == names.size()) createMusicPlaylist();
-                else showPlaylistActions(names.get(which));
-            }).setNegativeButton("Fechar", null).show();
     }
 
     private void createMusicPlaylist() {
@@ -2584,7 +2617,11 @@ public class FloatingPlayerService extends Service {
                 }
                 try {
                     musicPlaylists.put(name, new ArrayList<>());
-                    persistMusicCollections();
+                    if (!persistMusicCollections()) {
+                        musicPlaylists.remove(name);
+                        input.setError("Não foi possível gravar a playlist. Seus dados anteriores foram mantidos.");
+                        return;
+                    }
                     setMusicStatus("Playlist criada: " + name);
                     dialog.dismiss();
                     if (playerModuleScreen != null
@@ -2602,7 +2639,7 @@ public class FloatingPlayerService extends Service {
                 }
             });
         });
-        dialog.show();
+        showPlayerDialog(dialog);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setSoftInputMode(
                 android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
@@ -2612,14 +2649,15 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaylistActions(String name) {
-        new AlertDialog.Builder(this).setTitle(name)
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(name)
             .setItems(new String[]{"Abrir/reproduzir", "Adicionar músicas da biblioteca",
-                "Renomear", "Excluir playlist"}, (dialog, which) -> {
+                "Renomear", "Excluir playlist"}, (d, which) -> {
                 if (which == 0) playMusicPlaylist(name);
                 else if (which == 1) showPlaylistTrackPicker(name);
                 else if (which == 2) renameMusicPlaylist(name);
-                else confirmDeleteMusicPlaylist(name);
-            }).show();
+                else if (which == 3) confirmDeleteMusicPlaylist(name);
+            }).setNegativeButton("Fechar", null).create();
+        showPlayerDialog(dialog);
     }
 
     private void playMusicPlaylist(String name) {
@@ -2679,19 +2717,26 @@ public class FloatingPlayerService extends Service {
         new AlertDialog.Builder(this).setTitle("Adicionar a uma playlist")
             .setItems(names.toArray(new String[0]), (dialog, which) -> {
                 ArrayList<String> tracks = musicPlaylists.get(names.get(which));
-                if (!tracks.contains(uri)) tracks.add(uri);
-                persistMusicCollections();
+                if (tracks == null) return;
+                boolean added = !tracks.contains(uri);
+                if (added) tracks.add(uri);
+                if (!persistMusicCollections()) {
+                    if (added) tracks.remove(uri);
+                    setMusicStatus("Falha ao salvar. A playlist anterior foi preservada.");
+                    return;
+                }
                 setMusicStatus("Adicionada a " + names.get(which));
-            }).show();
+            }).create();
+        showPlayerDialog(dialog);
     }
 
     private void renameMusicPlaylist(String oldName) {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setText(oldName);
-        new AlertDialog.Builder(this).setTitle("Renomear playlist").setView(input)
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Renomear playlist").setView(input)
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Salvar", (dialog, which) -> {
+            .setPositiveButton("Salvar", (d, which) -> {
                 String newName = input.getText().toString().trim();
                 if (newName.isEmpty() || (!newName.equals(oldName) && musicPlaylists.containsKey(newName))) {
                     setMusicStatus("Nome vazio ou já utilizado.");
@@ -2699,20 +2744,33 @@ public class FloatingPlayerService extends Service {
                 }
                 ArrayList<String> tracks = musicPlaylists.remove(oldName);
                 musicPlaylists.put(newName, tracks);
-                persistMusicCollections();
+                if (!persistMusicCollections()) {
+                    musicPlaylists.remove(newName);
+                    musicPlaylists.put(oldName, tracks);
+                    setMusicStatus("Falha ao salvar o novo nome. A playlist foi restaurada.");
+                    return;
+                }
                 showPlaylistsDialog();
-            }).show();
+                if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) buildPlaylistsModule();
+            }).create();
+        showPlayerDialog(dialog);
     }
 
     private void confirmDeleteMusicPlaylist(String name) {
-        new AlertDialog.Builder(this).setTitle("Excluir playlist?")
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Excluir playlist?")
             .setMessage("As músicas originais continuarão na biblioteca.")
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Excluir", (dialog, which) -> {
-                musicPlaylists.remove(name);
-                persistMusicCollections();
+            .setPositiveButton("Excluir", (d, which) -> {
+                ArrayList<String> removed = musicPlaylists.remove(name);
+                if (!persistMusicCollections()) {
+                    if (removed != null) musicPlaylists.put(name, removed);
+                    setMusicStatus("Falha ao excluir. A playlist foi restaurada.");
+                    return;
+                }
                 setMusicStatus("Playlist excluída.");
-            }).show();
+                if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) buildPlaylistsModule();
+            }).create();
+        showPlayerDialog(dialog);
     }
 
     private void toggleFavorite(String uri) {
@@ -3278,6 +3336,25 @@ public class FloatingPlayerService extends Service {
 
     private void setMusicStatus(String message) {
         if (musicStatus != null) musicStatus.setText(message);
+    }
+
+    // Os diálogos pertencem ao painel flutuante, que é hospedado por um Service.
+    // Define o tipo de janela de sobreposição antes de exibir para evitar BadTokenException.
+    private void showPlayerDialog(AlertDialog dialog) {
+        if (dialog == null || serviceDestroyed) return;
+        try {
+            android.view.Window dialogWindow = dialog.getWindow();
+            if (dialogWindow != null) {
+                dialogWindow.setType(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_PHONE);
+                dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+            }
+            dialog.show();
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_DIALOG", "Falha ao exibir diálogo do player flutuante", error);
+            setMusicStatus("Não foi possível abrir esta opção. Feche e abra o painel novamente.");
+        }
     }
 
     private void updateMusicControls(String message) {
@@ -4071,11 +4148,21 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaybackQueueDialog() {
-        if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
         ArrayList<String> queue = new ArrayList<>();
-        for (String uri : playbackQueue) if (musicUris.contains(uri) && !queue.contains(uri)) queue.add(uri);
+        for (String uri : playbackQueue) {
+            if (musicUris.contains(uri) && !queue.contains(uri)) queue.add(uri);
+        }
         if (queue.isEmpty()) {
-            setMusicStatus("Adicione músicas à biblioteca para montar a fila.");
+            queue.addAll(musicUris);
+        }
+        if (queue.isEmpty()) {
+            AlertDialog emptyDialog = new AlertDialog.Builder(this)
+                .setTitle("Fila de reprodução")
+                .setMessage("Sua fila está vazia. Adicione músicas à biblioteca para começar.")
+                .setPositiveButton("Adicionar músicas", (d, which) -> abrirSeletorDeMusicas())
+                .setNegativeButton("Fechar", null).create();
+            showPlayerDialog(emptyDialog);
+            setMusicStatus("A fila está vazia.");
             return;
         }
         String[] labels = new String[queue.size()];
@@ -4084,32 +4171,46 @@ public class FloatingPlayerService extends Service {
             labels[i] = (i + 1) + ". " + (uri.equals(currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
                 ? musicUris.get(currentMusicIndex) : "") ? "▶  " : "") + trackTitle(uri);
         }
-        new AlertDialog.Builder(this).setTitle("Fila de reprodução • " + queue.size() + " faixa(s)")
+        AlertDialog queueDialog = new AlertDialog.Builder(this)
+            .setTitle("Fila de reprodução • " + queue.size() + " faixa(s)")
             .setItems(labels, (dialog, which) -> {
+                if (which < 0 || which >= queue.size()) return;
                 String selected = queue.get(which);
-                String[] actions = new String[]{"Reproduzir agora", "Mover para o início da fila", "Remover da fila"};
-                new AlertDialog.Builder(this).setTitle(trackTitle(selected)).setItems(actions, (d, action) -> {
-                    if (action == 0) {
-                        int index = musicUris.indexOf(selected);
-                        if (index >= 0) playMusic(index);
-                    } else if (action == 1) {
-                        playbackQueue.remove(selected);
-                        String current = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
-                            ? musicUris.get(currentMusicIndex) : null;
-                        int insertion = current != null && !current.equals(selected) && playbackQueue.contains(current)
-                            ? playbackQueue.indexOf(current) + 1 : 0;
-                        playbackQueue.add(Math.min(insertion, playbackQueue.size()), selected);
-                        persistMusicPlaylist();
-                        persistPlaybackSession();
-                        setMusicStatus("Faixa movida para o início da fila.");
-                    } else {
-                        playbackQueue.remove(selected);
-                        persistMusicPlaylist();
-                        persistPlaybackSession();
-                        setMusicStatus("Faixa removida da fila.");
-                    }
-                }).show();
-            }).setNegativeButton("Fechar", null).show();
+                String[] actions = new String[]{"Reproduzir agora", "Mover para a próxima", "Remover da fila"};
+                AlertDialog actionDialog = new AlertDialog.Builder(this).setTitle(trackTitle(selected))
+                    .setItems(actions, (d, action) -> {
+                        ArrayList<String> previousQueue = new ArrayList<>(playbackQueue);
+                        if (action == 0) {
+                            int index = musicUris.indexOf(selected);
+                            if (index >= 0) playMusic(index);
+                        } else if (action == 1) {
+                            playbackQueue.remove(selected);
+                            String current = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+                                ? musicUris.get(currentMusicIndex) : null;
+                            int insertion = current != null && !current.equals(selected) && playbackQueue.contains(current)
+                                ? playbackQueue.indexOf(current) + 1 : 0;
+                            playbackQueue.add(Math.min(insertion, playbackQueue.size()), selected);
+                            if (!persistMusicPlaylist()) {
+                                playbackQueue.clear(); playbackQueue.addAll(previousQueue);
+                                setMusicStatus("Falha ao salvar a fila. A ordem anterior foi restaurada.");
+                            } else {
+                                persistPlaybackSession();
+                                setMusicStatus("Faixa movida para a próxima.");
+                            }
+                        } else if (action == 2) {
+                            playbackQueue.remove(selected);
+                            if (!persistMusicPlaylist()) {
+                                playbackQueue.clear(); playbackQueue.addAll(previousQueue);
+                                setMusicStatus("Falha ao salvar a fila. A faixa foi mantida.");
+                            } else {
+                                persistPlaybackSession();
+                                setMusicStatus("Faixa removida da fila.");
+                            }
+                        }
+                    }).setNegativeButton("Cancelar", null).create();
+                showPlayerDialog(actionDialog);
+            }).setNegativeButton("Fechar", null).create();
+        showPlayerDialog(queueDialog);
     }
 
     private void addModuleBackButton() {
