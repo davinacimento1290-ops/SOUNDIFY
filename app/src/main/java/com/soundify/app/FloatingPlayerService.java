@@ -4149,6 +4149,7 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaybackQueueDialog() {
+        if (playbackQueue.isEmpty()) playbackQueue.addAll(musicUris);
         ArrayList<String> queue = new ArrayList<>();
         for (String uri : playbackQueue) {
             if (musicUris.contains(uri) && !queue.contains(uri)) queue.add(uri);
@@ -4156,6 +4157,9 @@ public class FloatingPlayerService extends Service {
         if (queue.isEmpty()) {
             queue.addAll(musicUris);
         }
+        if (queue.isEmpty()) queue.addAll(musicUris);
+        playbackQueue.clear();
+        playbackQueue.addAll(queue);
         if (queue.isEmpty()) {
             AlertDialog emptyDialog = new AlertDialog.Builder(this)
                 .setTitle("Fila de reprodução")
