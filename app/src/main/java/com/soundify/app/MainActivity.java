@@ -138,31 +138,11 @@ public final class MainActivity extends Activity {
             new LinearLayout.LayoutParams(0, -2, 1));
         sectionHeader.addView(text("ACESSO RÁPIDO", 9, 0xFFFF7887, true));
 
-        addFeatureRow(root,
-            new String[]{"♫", "▤"},
-            new String[]{"Biblioteca", "GLOBAL / DONO"},
-            new String[]{"Suas músicas e arquivos", "Catálogo compartilhado"},
-            new Runnable[]{
-                () -> startActivity(new Intent(this, LocalMediaActivity.class)),
-                () -> startActivity(new Intent(this, DonoActivity.class))
-            });
-        addFeatureRow(root,
-            new String[]{"≋", "◷"},
-            new String[]{"Letras e idioma", "Cronômetro"},
-            new String[]{"Letras e recursos de idioma", "Temporizador e controle de tempo"},
-            new Runnable[]{
-                () -> startActivity(new Intent(this, AiLanguageActivity.class)),
-                this::activatePlayer
-            });
-        addFeatureRow(root,
-            new String[]{"▣", "⚙"},
-            new String[]{"Backup e recuperação", "Configurações"},
-            new String[]{"Proteja sua coleção", "Ajustes do player flutuante"},
-            new Runnable[]{
-                () -> startActivity(new Intent(this, MusicBackupActivity.class)
-                    .putExtra("mode", "backup")),
-                this::activatePlayer
-            });
+        LinearLayout shortcutsPanel = new LinearLayout(this);
+        shortcutsPanel.setOrientation(LinearLayout.VERTICAL);
+        root.addView(shortcutsPanel, wrap());
+        renderShortcuts(shortcutsPanel);
+
 
         LinearLayout footerCard = new LinearLayout(this);
         footerCard.setOrientation(LinearLayout.VERTICAL);
@@ -191,6 +171,136 @@ public final class MainActivity extends Activity {
 
         scroll.addView(root);
         setContentView(scroll);
+    }
+
+    private static final String[] SHORTCUT_IDS = {
+        "library", "global", "lyrics", "timer", "backup", "settings"
+    };
+
+    private void renderShortcuts(LinearLayout host) {
+        host.removeAllViews();
+        android.content.SharedPreferences prefs = getSharedPreferences("soundify_home", MODE_PRIVATE);
+        String saved = prefs.getString("shortcut_order", "");
+        java.util.ArrayList<String> order = new java.util.ArrayList<>();
+        if (!saved.isEmpty()) {
+            for (String id : saved.split(",")) {
+                for (String valid : SHORTCUT_IDS) {
+                    if (valid.equals(id) && !order.contains(id)) order.add(id);
+                }
+            }
+        }
+        for (String id : SHORTCUT_IDS) if (!order.contains(id)) order.add(id);
+
+        String[] titles = {"Biblioteca", "GLOBAL / DONO", "Letras e idioma",
+            "Cronômetro", "Backup e recuperação", "Configurações"};
+        String[] descriptions = {"Suas músicas e arquivos", "Catálogo compartilhado",
+            "Letras e recursos de idioma", "Temporizador e controle de tempo",
+            "Proteja sua coleção", "Ajustes do player flutuante"};
+        String[] icons = {"♫", "▤", "≋", "◷", "▣", "⚙"};
+        for (int i = 0; i < order.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, dp(132));
+            rp.topMargin = dp(10);
+            host.addView(row, rp);
+            for (int j = i; j < Math.min(i + 2, order.size()); j++) {
+                final String id = order.get(j);
+                int index = shortcutIndex(id);
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setPadding(dp(14), dp(13), dp(12), dp(12));
+                card.setBackground(shape(SURFACE, 0xFF393039, 17, 1));
+                card.setClickable(true);
+                card.setFocusable(true);
+
+                LinearLayout top = new LinearLayout(this);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                TextView icon = text(icons[index], 21, 0xFFFF6578, true);
+                icon.setGravity(Gravity.CENTER);
+                icon.setBackground(shape(0xFF301B22, 0xFF713544, 12, 1));
+                top.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(38)));
+                TextView move = text("↕", 17, 0xFFB9AAB0, true);
+                move.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams moveParams = new LinearLayout.LayoutParams(dp(32), dp(36));
+                moveParams.leftMargin = dp(5);
+                top.addView(move, moveParams);
+                card.addView(top);
+
+                TextView name = text(titles[index], 13, Color.WHITE, true);
+                LinearLayout.LayoutParams np = wrap();
+                np.topMargin = dp(9);
+                card.addView(name, np);
+                TextView desc = text(descriptions[index], 10, MUTED, false);
+                desc.setMaxLines(2);
+                LinearLayout.LayoutParams dp = wrap();
+                dp.topMargin = dp(4);
+                card.addView(desc, dp);
+
+                card.setOnClickListener(v -> openShortcut(id));
+                card.setOnLongClickListener(v -> {
+                    showShortcutOrderDialog(id);
+                    return true;
+                });
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1);
+                if (j % 2 == 1) cp.leftMargin = dp(9);
+                row.addView(card, cp);
+            }
+        }
+    }
+
+    private int shortcutIndex(String id) {
+        for (int i = 0; i < SHORTCUT_IDS.length; i++) {
+            if (SHORTCUT_IDS[i].equals(id)) return i;
+        }
+        return 0;
+    }
+
+    private void openShortcut(String id) {
+        switch (id) {
+            case "library": startActivity(new Intent(this, LocalMediaActivity.class)); break;
+            case "global": startActivity(new Intent(this, DonoActivity.class)); break;
+            case "lyrics": startActivity(new Intent(this, AiLanguageActivity.class)); break;
+            case "timer": activatePlayer(); break;
+            case "backup": startActivity(new Intent(this, MusicBackupActivity.class)
+                .putExtra("mode", "backup")); break;
+            case "settings": activatePlayer(); break;
+            default: break;
+        }
+    }
+
+    private void showShortcutOrderDialog(String id) {
+        android.content.SharedPreferences prefs = getSharedPreferences("soundify_home", MODE_PRIVATE);
+        String saved = prefs.getString("shortcut_order", "");
+        java.util.ArrayList<String> order = new java.util.ArrayList<>();
+        if (!saved.isEmpty()) {
+            for (String item : saved.split(",")) {
+                for (String valid : SHORTCUT_IDS) {
+                    if (valid.equals(item) && !order.contains(item)) order.add(item);
+                }
+            }
+        }
+        for (String valid : SHORTCUT_IDS) if (!order.contains(valid)) order.add(valid);
+        int current = order.indexOf(id);
+        String[] options = {"Mover para o início", "Mover uma posição para cima",
+            "Mover uma posição para baixo", "Mover para o final"};
+        new AlertDialog.Builder(this)
+            .setTitle("Organizar atalho")
+            .setItems(options, (dialog, choice) -> {
+                int target = choice == 0 ? 0 : choice == 1 ? Math.max(0, current - 1)
+                    : choice == 2 ? Math.min(order.size() - 1, current + 1) : order.size() - 1;
+                if (target != current) {
+                    order.remove(id);
+                    order.add(target, id);
+                    prefs.edit().putString("shortcut_order", android.text.TextUtils.join(",", order))
+                        .apply();
+                    buildHome();
+                    updatePermissionState();
+                    Toast.makeText(this, "Ordem dos atalhos salva.", Toast.LENGTH_SHORT).show();
+                }
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
     }
 
     private void addFeatureRow(LinearLayout root, String[] icons, String[] titles,
