@@ -2342,11 +2342,11 @@ public class FloatingPlayerService extends Service {
     private void showTrackOptionsForUri(String uri) {
         if (uri == null || !musicUris.contains(uri)) return;
         try {
-            new AlertDialog.Builder(this)
+            AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(trackTitle(uri))
                 .setItems(new String[]{"Editar informações", "Selecionar capa pela galeria",
                     "Adicionar/remover dos favoritos", "Adicionar a uma playlist", "Mover para a lixeira"},
-                    (dialog, choice) -> {
+                    (d, choice) -> {
                         int currentIndex = musicUris.indexOf(uri);
                         if (currentIndex < 0) {
                             setMusicStatus("Essa música não está mais na biblioteca.");
@@ -2363,8 +2363,8 @@ public class FloatingPlayerService extends Service {
                             android.util.Log.e("SOUNDIFY_LIBRARY", "Falha nas opções da faixa", error);
                         }
                     })
-                .setNegativeButton("Cancelar", null)
-                .show();
+                .setNegativeButton("Cancelar", null).create();
+            showPlayerDialog(dialog);
         } catch (RuntimeException error) {
             setMusicStatus("Não foi possível abrir as opções da música. Tente novamente.");
             android.util.Log.e("SOUNDIFY_LIBRARY", "Falha ao abrir opções da faixa", error);
@@ -2714,8 +2714,9 @@ public class FloatingPlayerService extends Service {
             return;
         }
         ArrayList<String> names = new ArrayList<>(musicPlaylists.keySet());
-        new AlertDialog.Builder(this).setTitle("Adicionar a uma playlist")
-            .setItems(names.toArray(new String[0]), (dialog, which) -> {
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Adicionar a uma playlist")
+            .setItems(names.toArray(new String[0]), (d, which) -> {
+                if (which < 0 || which >= names.size()) return;
                 ArrayList<String> tracks = musicPlaylists.get(names.get(which));
                 if (tracks == null) return;
                 boolean added = !tracks.contains(uri);
@@ -2726,7 +2727,7 @@ public class FloatingPlayerService extends Service {
                     return;
                 }
                 setMusicStatus("Adicionada a " + names.get(which));
-            }).create();
+            }).setNegativeButton("Cancelar", null).create();
         showPlayerDialog(dialog);
     }
 
