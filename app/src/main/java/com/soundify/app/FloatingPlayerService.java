@@ -764,13 +764,9 @@ public class FloatingPlayerService extends Service {
             new String[]{"Histórico", "Visualizador", "Configurações"},
             new String[]{"history", "visualizer", "settings"});
         addPlayerModuleRow(playerHome,
-            new String[]{"✎", "🛡"},
-            new String[]{"Anotações", "Proteção local"},
-            new String[]{"notes", "storage"});
-        addPlayerModuleRow(playerHome,
-            new String[]{"🌐"},
-            new String[]{"GLOBAL"},
-            new String[]{"global"});
+            new String[]{"✎", "🛡", "🌐"},
+            new String[]{"Anotações", "Proteção local", "GLOBAL"},
+            new String[]{"notes", "storage", "global"});
         playerContent.addView(playerHome);
 
         // Tela da Biblioteca: mantém os controles de reprodução já existentes.
@@ -1096,6 +1092,10 @@ public class FloatingPlayerService extends Service {
             hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
             tile.addView(hint, new LinearLayout.LayoutParams(-1, dp(14)));
             tile.setOnClickListener(v -> openPlayerModule(module, label));
+        }
+        for (int i = labels.length; i < 3; i++) {
+            View spacer = new View(this);
+            row.addView(spacer, new LinearLayout.LayoutParams(0, -1, 1));
         }
     }
 
