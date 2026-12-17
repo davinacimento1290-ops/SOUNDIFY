@@ -1544,6 +1544,7 @@ public class FloatingPlayerService extends Service {
             if (serviceDestroyed) return; // completed files are recovered as orphans on next service start
             handler.post(() -> {
                 if (serviceDestroyed) return;
+                MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                 for (String importedUri : importedUris) {
                     if (!musicUris.contains(importedUri)) {
                         musicUris.add(importedUri);
@@ -1559,17 +1560,26 @@ public class FloatingPlayerService extends Service {
                     String importedText = importedLyrics.get(lyricUri);
                     if (importedText != null && !importedText.trim().isEmpty()) trackLyrics.put(lyricUri, importedText);
                 }
-                persistMusicPlaylist();
+                boolean saved = persistMusicPlaylist();
+                if (!saved) {
+                    snapshot.restore();
+                    android.util.Log.e("SOUNDIFY_IMPORT", "Os arquivos foram copiados, mas o índice da biblioteca não pôde ser salvo.");
+                }
                 if (panelOpen) renderMusicPlaylist();
-                String message = count > 0
-                    ? count + " música(s) copiadas para a biblioteca privada do SOUNDIFY."
-                    : "Nenhuma música foi importada.";
-                if (lrcCount > 0) message += " " + lrcCount + " arquivo(s) LRC associado(s) automaticamente.";
+                String message;
+                if (!saved) {
+                    message = "Não foi possível atualizar a biblioteca. Os arquivos copiados serão recuperados automaticamente ao reabrir o SOUNDIFY.";
+                } else {
+                    message = count > 0
+                        ? count + " música(s) copiadas para a biblioteca privada do SOUNDIFY."
+                        : "Nenhuma música foi importada.";
+                    if (lrcCount > 0) message += " " + lrcCount + " arquivo(s) LRC associado(s) automaticamente.";
+                }
                 if (error != null) message += " Erro: " + error;
                 updateMusicControls(message);
-                if (count > 0 || lrcCount > 0) Toast.makeText(this,
+                if (saved && (count > 0 || lrcCount > 0)) Toast.makeText(this,
                     count + " música(s) e " + lrcCount + " letra(s) LRC importadas.", Toast.LENGTH_LONG).show();
-                if (count > 0) scanExistingTracksForEmbeddedLyrics();
+                if (saved && count > 0) scanExistingTracksForEmbeddedLyrics();
             });
         });
     }
