@@ -3017,15 +3017,24 @@ public class FloatingPlayerService extends Service {
         }
     }
 
-    private void saveEqualizerBand(short band, short level) {
-        if (musicEqualizer == null) return;
+    private boolean saveEqualizerBand(short band, short level) {
+        if (musicEqualizer == null) return false;
+        short previous;
         try {
+            previous = musicEqualizer.getBandLevel(band);
             musicEqualizer.setBandLevel(band, level);
             SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
             JSONObject levels = new JSONObject(prefs.getString("equalizer_levels", "{}"));
             levels.put(String.valueOf(band), level);
-            prefs.edit().putString("equalizer_levels", levels.toString()).apply();
-        } catch (Exception ignored) { }
+            if (!prefs.edit().putString("equalizer_levels", levels.toString()).commit()) {
+                musicEqualizer.setBandLevel(band, previous);
+                return false;
+            }
+            return true;
+        } catch (Exception error) {
+            android.util.Log.w("SOUNDIFY_EQ", "Falha ao salvar banda " + band, error);
+            return false;
+        }
     }
 
     private void applyEqualizerPreset(String preset) {
@@ -3041,14 +3050,23 @@ public class FloatingPlayerService extends Service {
             setMusicStatus("Perfil " + preset + " salvo. Será aplicado quando uma música iniciar.");
             return;
         }
+
+        short[] range;
+        short count = 0;
+        short[] previous = new short[0];
         try {
-            short[] range = musicEqualizer.getBandLevelRange();
-            short bandCount = musicEqualizer.getNumberOfBands();
-            if (range == null || range.length < 2 || bandCount <= 0 || range[1] < range[0]) {
+            range = musicEqualizer.getBandLevelRange();
+            count = musicEqualizer.getNumberOfBands();
+            if (range == null || range.length < 2 || count <= 0 || range[1] < range[0]) {
                 throw new IllegalStateException("Equalizador incompatível com este dispositivo.");
             }
+            previous = new short[count];
+            for (short band = 0; band < count; band++) {
+                previous[band] = musicEqualizer.getBandLevel(band);
+            }
+
             JSONObject saved = new JSONObject();
-            for (short band = 0; band < bandCount; band++) {
+            for (short band = 0; band < count; band++) {
                 int hz = Math.max(0, musicEqualizer.getCenterFreq(band) / 1000);
                 float db = 0f;
                 if ("Graves".equals(preset)) {
@@ -3060,23 +3078,34 @@ public class FloatingPlayerService extends Service {
                 } else if ("Clássico".equals(preset)) {
                     db = hz < 100 ? 2f : hz <= 500 ? 1f : hz >= 8000 ? 2f : 0f;
                 }
-                int requested = Math.round(db * 100f);
-                short level = (short) Math.max(range[0], Math.min(range[1], requested));
+                short level = (short) Math.max(range[0],
+                    Math.min(range[1], Math.round(db * 100f)));
                 musicEqualizer.setBandLevel(band, level);
                 saved.put(String.valueOf(band), level);
             }
-            prefs.edit().putString("equalizer_levels", saved.toString())
-                .putString("equalizer_preset", preset).apply();
+            // Commit only after every hardware band accepted the new preset.
+            if (!prefs.edit().putString("equalizer_levels", saved.toString())
+                    .putString("equalizer_preset", preset).commit()) {
+                throw new IllegalStateException("Não foi possível salvar o perfil.");
+            }
             setMusicStatus("Equalização aplicada: " + preset + ".");
             if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
                 buildEqualizerModule();
             }
         } catch (Exception error) {
-            setMusicStatus("O dispositivo não conseguiu aplicar esse perfil. Tente outro perfil.");
+            // Some Android audio-effect implementations fail on individual bands.
+            for (short band = 0; band < previous.length; band++) {
+                try { musicEqualizer.setBandLevel(band, previous[band]); }
+                catch (Exception rollbackError) {
+                    android.util.Log.w("SOUNDIFY_EQ", "Falha ao reverter banda " + band, rollbackError);
+                }
+            }
+            setMusicStatus("O dispositivo não conseguiu aplicar esse perfil. As configurações anteriores foram mantidas.");
+            android.util.Log.w("SOUNDIFY_EQ", "Falha ao aplicar perfil " + preset, error);
         }
     }
 
-    private void buildEqualizerModule() {
+    private void buildEqualizerModule() {    private void buildEqualizerModule() {
         playerModuleScreen.removeAllViews();
         Button back = button("‹  Voltar à central");
         playerModuleScreen.addView(back, new LinearLayout.LayoutParams(-1, dp(42)));
@@ -3111,14 +3140,24 @@ public class FloatingPlayerService extends Service {
         LinearLayout.LayoutParams presetParams = new LinearLayout.LayoutParams(-1, dp(42));
         presetParams.topMargin = dp(8);
         playerModuleScreen.addView(presets, presetParams);
-        presets.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Perfis de equalização")
-            .setItems(new String[]{"Flat", "Graves", "Vocal", "Agudos", "Clássico"},
-                (dialog, which) -> applyEqualizerPreset(new String[]{"Flat", "Graves", "Vocal", "Agudos", "Clássico"}[which]))
-            .show());
+        presets.setOnClickListener(v -> {
+            AlertDialog presetDialog = new AlertDialog.Builder(this)
+                .setTitle("Perfis de equalização")
+                .setItems(new String[]{"Flat", "Graves", "Vocal", "Agudos", "Clássico"},
+                    (dialog, which) -> applyEqualizerPreset(new String[]{"Flat", "Graves", "Vocal", "Agudos", "Clássico"}[which]))
+                .create();
+            showPlayerDialog(presetDialog);
+        });
         for (short band = 0; band < bandCount; band++) {
             final short bandIndex = band;
-            int frequencyHz = musicEqualizer.getCenterFreq(band) / 1000;
+            int frequencyHz = 0;
+            short currentLevel = 0;
+            try {
+                frequencyHz = Math.max(0, musicEqualizer.getCenterFreq(band) / 1000);
+                currentLevel = musicEqualizer.getBandLevel(band);
+            } catch (Exception bandError) {
+                android.util.Log.w("SOUNDIFY_EQ", "Banda " + band + " indisponível; usando leitura neutra.", bandError);
+            }
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -3127,17 +3166,20 @@ public class FloatingPlayerService extends Service {
             row.addView(frequency, new LinearLayout.LayoutParams(dp(58), dp(42)));
             SeekBar slider = new SeekBar(this);
             slider.setMax(range[1] - range[0]);
-            slider.setProgress(musicEqualizer.getBandLevel(band) - range[0]);
+            slider.setProgress(Math.max(0, Math.min(slider.getMax(), currentLevel - range[0])));
             row.addView(slider, new LinearLayout.LayoutParams(0, dp(42), 1));
             TextView value = text(String.format(java.util.Locale.US, "%.1f dB",
-                musicEqualizer.getBandLevel(band) / 100.0), 10, Color.rgb(255, 77, 98), true);
+                currentLevel / 100.0), 10, Color.rgb(255, 77, 98), true);
             row.addView(value, new LinearLayout.LayoutParams(dp(52), dp(42)));
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                     if (!fromUser || musicEqualizer == null) return;
                     short level = (short) (progress + range[0]);
-                    saveEqualizerBand(bandIndex, level);
-                    value.setText(String.format(java.util.Locale.US, "%.1f dB", level / 100.0));
+                    if (saveEqualizerBand(bandIndex, level)) {
+                        value.setText(String.format(java.util.Locale.US, "%.1f dB", level / 100.0));
+                    } else {
+                        setMusicStatus("Não foi possível alterar esta banda do equalizador.");
+                    }
                 }
                 @Override public void onStartTrackingTouch(SeekBar seekBar) { }
                 @Override public void onStopTrackingTouch(SeekBar seekBar) { }
