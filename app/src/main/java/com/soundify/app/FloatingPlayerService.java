@@ -189,6 +189,70 @@ public class FloatingPlayerService extends Service {
     private final ExecutorService lyricsExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService journalExecutor = Executors.newSingleThreadExecutor();
     private volatile boolean serviceDestroyed = false;
+    /** In-memory rollback point for collection mutations that must survive persistence errors. */
+    private final class MusicCollectionSnapshot {
+        final ArrayList<String> library = new ArrayList<>(musicUris);
+        final ArrayList<String> trash = new ArrayList<>(musicTrashUris);
+        final ArrayList<String> queue = new ArrayList<>(playbackQueue);
+        final LinkedHashSet<String> favorites = new LinkedHashSet<>(favoriteMusicUris);
+        final HashMap<String, String> lyrics = new HashMap<>(trackLyrics);
+        final HashMap<String, JSONObject> metadata = new HashMap<>();
+        final HashMap<String, ArrayList<String>> playlists = new HashMap<>();
+        final ArrayList<JSONObject> history = new ArrayList<>();
+        final JSONObject lookupChecks;
+        final int selectedIndex = currentMusicIndex;
+        final boolean shuffle = shuffleEnabled;
+        final int repeat = repeatMode;
+        final String sortMode = musicSortMode;
+
+        MusicCollectionSnapshot() {
+            for (String key : musicMetadata.keySet()) {
+                JSONObject value = musicMetadata.get(key);
+                if (value != null) {
+                    try { metadata.put(key, new JSONObject(value.toString())); }
+                    catch (Exception ignored) { metadata.put(key, value); }
+                }
+            }
+            for (String key : musicPlaylists.keySet()) {
+                ArrayList<String> value = musicPlaylists.get(key);
+                playlists.put(key, value == null ? new ArrayList<>() : new ArrayList<>(value));
+            }
+            for (JSONObject entry : playbackHistory) {
+                try { history.add(new JSONObject(entry.toString())); }
+                catch (Exception ignored) { history.add(entry); }
+            }
+            JSONObject checks;
+            try { checks = new JSONObject(lyricLookupChecked.toString()); }
+            catch (Exception ignored) { checks = new JSONObject(); }
+            lookupChecks = checks;
+        }
+
+        void restore() {
+            musicUris.clear(); musicUris.addAll(library);
+            musicTrashUris.clear(); musicTrashUris.addAll(trash);
+            playbackQueue.clear(); playbackQueue.addAll(queue);
+            favoriteMusicUris.clear(); favoriteMusicUris.addAll(favorites);
+            trackLyrics.clear(); trackLyrics.putAll(lyrics);
+            musicMetadata.clear(); musicMetadata.putAll(metadata);
+            musicPlaylists.clear();
+            for (String key : playlists.keySet()) musicPlaylists.put(key, new ArrayList<>(playlists.get(key)));
+            playbackHistory.clear(); playbackHistory.addAll(history);
+            ArrayList<String> keys = new ArrayList<>();
+            java.util.Iterator<String> iterator = lyricLookupChecked.keys();
+            while (iterator.hasNext()) keys.add(iterator.next());
+            for (String key : keys) lyricLookupChecked.remove(key);
+            java.util.Iterator<String> saved = lookupChecks.keys();
+            while (saved.hasNext()) {
+                String key = saved.next();
+                try { lyricLookupChecked.put(key, lookupChecks.opt(key)); } catch (Exception ignored) { }
+            }
+            currentMusicIndex = selectedIndex;
+            shuffleEnabled = shuffle;
+            repeatMode = repeat;
+            musicSortMode = sortMode;
+        }
+    }
+
     private final Runnable crossfadeMonitor = new Runnable() {
         @Override public void run() {
             if (musicPlayer == null || !musicPlayer.isPlaying()) return;
@@ -866,15 +930,18 @@ public class FloatingPlayerService extends Service {
 
         Button sortButton = button(musicSortLabel());
         playerLibraryScreen.addView(sortButton, new LinearLayout.LayoutParams(-1, dp(38)));
-        sortButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Ordenar biblioteca")
-            .setItems(new String[]{"Adição recente", "Título", "Artista", "Álbum"}, (dialog, which) -> {
-                musicSortMode = new String[]{"added", "title", "artist", "album"}[which];
-                getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
-                    .putString("music_sort_mode", musicSortMode).apply();
-                sortButton.setText(musicSortLabel());
-                renderMusicPlaylist();
-            }).show());
+        sortButton.setOnClickListener(v -> {
+            AlertDialog sortDialog = new AlertDialog.Builder(this)
+                .setTitle("Ordenar biblioteca")
+                .setItems(new String[]{"Adição recente", "Título", "Artista", "Álbum"}, (dialog, which) -> {
+                    musicSortMode = new String[]{"added", "title", "artist", "album"}[which];
+                    getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
+                        .putString("music_sort_mode", musicSortMode).apply();
+                    sortButton.setText(musicSortLabel());
+                    renderMusicPlaylist();
+                }).create();
+            showPlayerDialog(sortDialog);
+        });
         musicSearchInput = new EditText(this);
         musicSearchInput.setSingleLine(true);
         musicSearchInput.setTextSize(12);
@@ -2178,24 +2245,32 @@ public class FloatingPlayerService extends Service {
         fields.addView(title);
         fields.addView(artist);
         fields.addView(album);
-        new AlertDialog.Builder(this)
+        AlertDialog metadataDialog = new AlertDialog.Builder(this)
             .setTitle("Editar informações da música")
             .setView(fields)
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Salvar", (dialog, which) -> {
+                MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                 try {
                     current.put("title", title.getText().toString().trim());
                     current.put("artist", artist.getText().toString().trim());
                     current.put("album", album.getText().toString().trim());
                     musicMetadata.put(uri, current);
                     lyricLookupChecked.remove(uri);
-                    persistMusicPlaylist();
+                    if (!persistMusicPlaylist()) {
+                        snapshot.restore();
+                        setMusicStatus("Não foi possível salvar os metadados. Os dados anteriores foram preservados.");
+                        return;
+                    }
                     renderMusicPlaylist();
                     scanExistingTracksForEmbeddedLyrics();
-                } catch (Exception ignored) {
+                } catch (Exception error) {
+                    snapshot.restore();
                     setMusicStatus("Não foi possível salvar os metadados.");
+                    android.util.Log.e("SOUNDIFY_METADATA", "Falha ao salvar metadados", error);
                 }
-            }).show();
+            }).create();
+        showPlayerDialog(metadataDialog);
     }
 
     private String musicDisplayName(String uriString) {
@@ -2821,15 +2896,24 @@ public class FloatingPlayerService extends Service {
     }
 
     private void toggleFavorite(String uri) {
-        if (favoriteMusicUris.contains(uri)) {
-            favoriteMusicUris.remove(uri);
-            setMusicStatus("Removida dos favoritos.");
-        } else {
-            favoriteMusicUris.add(uri);
-            setMusicStatus("Adicionada aos favoritos.");
+        if (uri == null || !musicUris.contains(uri)) {
+            setMusicStatus("Esta música não está mais disponível na biblioteca.");
+            return;
         }
-        persistMusicCollections();
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+        boolean removing = favoriteMusicUris.contains(uri);
+        if (removing) favoriteMusicUris.remove(uri);
+        else favoriteMusicUris.add(uri);
+        if (!persistMusicCollections()) {
+            snapshot.restore();
+            setMusicStatus("Não foi possível atualizar os favoritos. A lista anterior foi preservada.");
+            return;
+        }
+        setMusicStatus(removing ? "Removida dos favoritos." : "Adicionada aos favoritos.");
         renderMusicPlaylist();
+        if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
+            buildFavoritesModule();
+        }
     }
 
     private void playFavorites() {
@@ -3979,7 +4063,7 @@ public class FloatingPlayerService extends Service {
                 playMusic(musicUris.indexOf(uri));
             });
             item.setOnLongClickListener(v -> {
-                new AlertDialog.Builder(this).setTitle(trackTitle(uri))
+                AlertDialog favoriteDialog = new AlertDialog.Builder(this).setTitle(trackTitle(uri))
                     .setItems(new String[]{"Reproduzir", "Remover dos favoritos"}, (d, choice) -> {
                         if (choice == 0) {
                             playbackQueue.clear();
@@ -3991,7 +4075,8 @@ public class FloatingPlayerService extends Service {
                             toggleFavorite(uri);
                             buildFavoritesModule();
                         }
-                    }).show();
+                    }).create();
+                showPlayerDialog(favoriteDialog);
                 return true;
             });
         }
@@ -4008,13 +4093,21 @@ public class FloatingPlayerService extends Service {
             new LinearLayout.LayoutParams(-1, dp(38)));
         Button clear = button("Limpar histórico");
         playerModuleScreen.addView(clear, new LinearLayout.LayoutParams(-1, dp(40)));
-        clear.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Limpar histórico?")
-            .setMessage("Esta ação remove somente o histórico, não apaga músicas.")
-            .setNegativeButton("Cancelar", null).setPositiveButton("Limpar", (d, w) -> {
-                playbackHistory.clear();
-                persistMusicPlaylist();
-                buildHistoryModule();
-            }).show());
+        clear.setOnClickListener(v -> {
+            AlertDialog historyDialog = new AlertDialog.Builder(this).setTitle("Limpar histórico?")
+                .setMessage("Esta ação remove somente o histórico, não apaga músicas.")
+                .setNegativeButton("Cancelar", null).setPositiveButton("Limpar", (d, w) -> {
+                    MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+                    playbackHistory.clear();
+                    if (!persistMusicPlaylist()) {
+                        snapshot.restore();
+                        setMusicStatus("Não foi possível limpar o histórico. Os dados anteriores foram preservados.");
+                        return;
+                    }
+                    buildHistoryModule();
+                }).create();
+            showPlayerDialog(historyDialog);
+        });
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -4276,12 +4369,15 @@ public class FloatingPlayerService extends Service {
 
         Button restoreBackup = button("RESTAURAR BACKUP");
         playerModuleScreen.addView(restoreBackup, new LinearLayout.LayoutParams(-1, dp(44)));
-        restoreBackup.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Restaurar biblioteca")
-            .setMessage("A restauração exige que a biblioteca local esteja vazia. Os arquivos do backup serão verificados por SHA-256 antes de serem registrados.")
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Escolher backup", (dialog, which) -> launchMusicBackup("import"))
-            .show());
+        restoreBackup.setOnClickListener(v -> {
+            AlertDialog restoreDialog = new AlertDialog.Builder(this)
+                .setTitle("Restaurar biblioteca")
+                .setMessage("A restauração exige que a biblioteca local esteja vazia. Os arquivos do backup serão verificados por SHA-256 antes de serem registrados.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Escolher backup", (dialog, which) -> launchMusicBackup("import"))
+                .create();
+            showPlayerDialog(restoreDialog);
+        });
 
         TextView uninstallWarning = text(
             "Importante: a biblioteca interna é protegida contra falhas do processo, mas o Android apaga dados privados ao desinstalar o app. Exporte um backup para Documentos, cartão SD ou outro local seguro.",
@@ -4356,7 +4452,7 @@ public class FloatingPlayerService extends Service {
                     timerDialog.dismiss();
                 });
             });
-            timerDialog.show();
+            showPlayerDialog(timerDialog);
         });
         Button cancel = button("Cancelar temporizador");
         playerModuleScreen.addView(cancel, new LinearLayout.LayoutParams(-1, dp(44)));
@@ -4624,12 +4720,20 @@ public class FloatingPlayerService extends Service {
         playerModuleScreen.addView(note);
         Button clear = button("Apagar histórico de reprodução");
         playerModuleScreen.addView(clear, new LinearLayout.LayoutParams(-1, dp(44)));
-        clear.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Apagar histórico?")
-            .setNegativeButton("Cancelar", null).setPositiveButton("Apagar", (d, w) -> {
-                playbackHistory.clear();
-                persistMusicPlaylist();
-                setMusicStatus("Histórico apagado.");
-            }).show());
+        clear.setOnClickListener(v -> {
+            AlertDialog historyDialog = new AlertDialog.Builder(this).setTitle("Apagar histórico?")
+                .setNegativeButton("Cancelar", null).setPositiveButton("Apagar", (d, w) -> {
+                    MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+                    playbackHistory.clear();
+                    if (!persistMusicPlaylist()) {
+                        snapshot.restore();
+                        setMusicStatus("Não foi possível apagar o histórico. Os dados anteriores foram preservados.");
+                        return;
+                    }
+                    setMusicStatus("Histórico apagado.");
+                }).create();
+            showPlayerDialog(historyDialog);
+        });
         applyPlayerTheme();
     }
 
