@@ -2449,22 +2449,39 @@ public class FloatingPlayerService extends Service {
         try {
             ArrayList<String> snapshot = new ArrayList<>(musicTrashUris);
             if (snapshot.isEmpty()) {
-                new AlertDialog.Builder(this).setTitle("Lixeira").setMessage("A lixeira está vazia.")
-                    .setPositiveButton("Fechar", null).show();
+                AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("Lixeira")
+                    .setMessage("A lixeira está vazia.")
+                    .setPositiveButton("Fechar", null)
+                    .create();
+                showPlayerDialog(dialog);
                 return;
             }
-            String[] labels = new String[snapshot.size()];
-            for (int i = 0; i < snapshot.size(); i++) {
-                String uri = snapshot.get(i);
+            ArrayList<String> visibleUris = new ArrayList<>();
+            ArrayList<String> visibleLabels = new ArrayList<>();
+            for (String uri : snapshot) {
+                if (uri == null || !musicTrashUris.contains(uri)) continue;
                 String title = metadataFor(uri).optString("title", "");
                 if (title == null || title.trim().isEmpty()) title = musicDisplayName(uri);
-                labels[i] = title + "  •  Restaurar ou excluir";
+                visibleUris.add(uri);
+                visibleLabels.add(title + "  •  Restaurar ou excluir");
             }
-            new AlertDialog.Builder(this).setTitle("Lixeira do SOUNDIFY")
-                .setItems(labels, (dialog, index) -> {
-                    if (index >= 0 && index < snapshot.size()) showTrashItemActions(snapshot.get(index));
-                }).setNegativeButton("Fechar", null).show();
+            if (visibleUris.isEmpty()) {
+                setMusicStatus("A lixeira está vazia.");
+                return;
+            }
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Lixeira do SOUNDIFY")
+                .setItems(visibleLabels.toArray(new String[0]), (d, index) -> {
+                    if (index >= 0 && index < visibleUris.size()) {
+                        showTrashItemActions(visibleUris.get(index));
+                    }
+                })
+                .setNegativeButton("Fechar", null)
+                .create();
+            showPlayerDialog(dialog);
         } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_TRASH", "Falha ao abrir a lixeira", error);
             setMusicStatus("Não foi possível abrir a lixeira. Tente novamente.");
         }
     }
@@ -2472,14 +2489,18 @@ public class FloatingPlayerService extends Service {
     private void showTrashItemActions(String uri) {
         if (uri == null || !musicTrashUris.contains(uri)) return;
         try {
-            new AlertDialog.Builder(this)
+            AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Item da lixeira")
-                .setItems(new String[]{"Restaurar para a biblioteca", "Excluir permanentemente"}, (dialog, choice) -> {
+                .setItems(new String[]{"Restaurar para a biblioteca", "Excluir permanentemente"}, (d, choice) -> {
                     if (!musicTrashUris.contains(uri)) return;
                     if (choice == 0) restoreTrashItem(uri);
-                    else confirmPermanentDelete(uri);
-                }).show();
+                    else if (choice == 1) confirmPermanentDelete(uri);
+                })
+                .setNegativeButton("Cancelar", null)
+                .create();
+            showPlayerDialog(dialog);
         } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_TRASH", "Falha ao abrir ações da lixeira", error);
             setMusicStatus("Não foi possível abrir as ações deste item.");
         }
     }
@@ -2524,12 +2545,15 @@ public class FloatingPlayerService extends Service {
     private void confirmPermanentDelete(String uri) {
         if (uri == null || !musicTrashUris.contains(uri)) return;
         try {
-            new AlertDialog.Builder(this)
+            AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Excluir permanentemente?")
                 .setMessage("O arquivo será apagado do armazenamento privado do SOUNDIFY e não poderá ser restaurado.")
                 .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Excluir", (dialog, which) -> deleteTrashItem(uri)).show();
+                .setPositiveButton("Excluir", (d, which) -> deleteTrashItem(uri))
+                .create();
+            showPlayerDialog(dialog);
         } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_TRASH", "Falha ao confirmar exclusão", error);
             setMusicStatus("Não foi possível confirmar a exclusão.");
         }
     }
@@ -2676,36 +2700,64 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showPlaylistTrackPicker(String name) {
-        ArrayList<Integer> indices = new ArrayList<>();
-        ArrayList<String> labels = new ArrayList<>();
-        for (int i = 0; i < musicUris.size(); i++) {
-            indices.add(i);
-            labels.add(trackTitle(musicUris.get(i)) + (musicPlaylists.get(name).contains(musicUris.get(i)) ? "  ✓" : ""));
-        }
-        if (labels.isEmpty()) {
-            setMusicStatus("Adicione músicas à biblioteca primeiro.");
-            return;
-        }
-        boolean[] selected = new boolean[indices.size()];
-        ArrayList<Integer> chosen = new ArrayList<>();
-        for (int i = 0; i < indices.size(); i++) {
-            if (musicPlaylists.get(name).contains(musicUris.get(i))) {
-                selected[i] = true;
-                chosen.add(i);
+        try {
+            ArrayList<String> tracks = musicPlaylists.get(name);
+            if (tracks == null) {
+                setMusicStatus("Esta playlist não está mais disponível. Atualize a lista e tente novamente.");
+                return;
             }
+            final ArrayList<String> librarySnapshot = new ArrayList<>(musicUris);
+            if (librarySnapshot.isEmpty()) {
+                setMusicStatus("Adicione músicas à biblioteca primeiro.");
+                return;
+            }
+
+            final ArrayList<String> labels = new ArrayList<>();
+            final boolean[] selected = new boolean[librarySnapshot.size()];
+            for (int i = 0; i < librarySnapshot.size(); i++) {
+                String uri = librarySnapshot.get(i);
+                labels.add(trackTitle(uri) + (tracks.contains(uri) ? "  ✓" : ""));
+                selected[i] = tracks.contains(uri);
+            }
+
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Músicas de " + name)
+                .setMultiChoiceItems(labels.toArray(new String[0]), selected, (d, which, checked) -> {
+                    if (which >= 0 && which < selected.length) selected[which] = checked;
+                })
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Salvar", (d, which) -> {
+                    ArrayList<String> currentTracks = musicPlaylists.get(name);
+                    if (currentTracks == null) {
+                        setMusicStatus("A playlist foi removida antes de salvar.");
+                        return;
+                    }
+                    ArrayList<String> previous = new ArrayList<>(currentTracks);
+                    ArrayList<String> updated = new ArrayList<>();
+                    for (int i = 0; i < librarySnapshot.size(); i++) {
+                        String uri = librarySnapshot.get(i);
+                        if (selected[i] && musicUris.contains(uri) && !updated.contains(uri)) updated.add(uri);
+                    }
+                    currentTracks.clear();
+                    currentTracks.addAll(updated);
+                    if (!persistMusicCollections()) {
+                        currentTracks.clear();
+                        currentTracks.addAll(previous);
+                        setMusicStatus("Falha ao salvar. A playlist anterior foi preservada.");
+                        return;
+                    }
+                    setMusicStatus("Playlist atualizada: " + name);
+                    if (panelOpen) renderMusicPlaylist();
+                    if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
+                        buildPlaylistsModule();
+                    }
+                })
+                .create();
+            showPlayerDialog(dialog);
+        } catch (RuntimeException error) {
+            android.util.Log.e("SOUNDIFY_PLAYLIST", "Falha ao abrir seletor de músicas", error);
+            setMusicStatus("Não foi possível abrir as músicas da biblioteca.");
         }
-        new AlertDialog.Builder(this).setTitle("Músicas de " + name)
-            .setMultiChoiceItems(labels.toArray(new String[0]), selected, (dialog, which, checked) -> {
-                if (checked && !chosen.contains(which)) chosen.add(which);
-                else if (!checked) chosen.remove(Integer.valueOf(which));
-            }).setNegativeButton("Cancelar", null)
-            .setPositiveButton("Salvar", (dialog, which) -> {
-                ArrayList<String> tracks = musicPlaylists.get(name);
-                tracks.clear();
-                for (int selectedIndex : chosen) tracks.add(musicUris.get(indices.get(selectedIndex)));
-                persistMusicCollections();
-                setMusicStatus("Playlist atualizada: " + name);
-            }).show();
     }
 
     private void showAddTrackToPlaylist(String uri) {
