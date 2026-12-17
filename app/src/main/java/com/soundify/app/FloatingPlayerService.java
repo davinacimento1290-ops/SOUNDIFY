@@ -4789,6 +4789,7 @@ public class FloatingPlayerService extends Service {
     }
 
     private int reconcileMusicLibrary() {
+        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
         String currentUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
             ? musicUris.get(currentMusicIndex) : null;
         ArrayList<String> validTracks = new ArrayList<>();
@@ -4824,6 +4825,13 @@ public class FloatingPlayerService extends Service {
         }
         for (String uri : new ArrayList<>(playbackQueue)) if (!validTracks.contains(uri)) playbackQueue.remove(uri);
         currentMusicIndex = currentUri == null ? -1 : musicUris.indexOf(currentUri);
+        if (!persistMusicPlaylist()) {
+            snapshot.restore();
+            setMusicStatus("Não foi possível salvar a correção. Nenhuma referência foi removida.");
+            renderMusicPlaylist();
+            updateForegroundMusicNotification();
+            return -1;
+        }
         if (currentUri != null && currentMusicIndex < 0) {
             stopMusicPlayerOnly();
             getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
@@ -4831,7 +4839,6 @@ public class FloatingPlayerService extends Service {
                 .remove("session_queue").apply();
             setMusicStatus("A faixa atual não está mais disponível na biblioteca.");
         }
-        persistMusicPlaylist();
         renderMusicPlaylist();
         updateForegroundMusicNotification();
         return missing;
@@ -4864,8 +4871,12 @@ public class FloatingPlayerService extends Service {
         verifyLibrary.setOnClickListener(v -> {
             int missing = reconcileMusicLibrary();
             storageInfo.setText("Armazenamento da biblioteca: " + formatStorageSize(calculateMusicStorageBytes()));
-            setMusicStatus(missing == 0 ? "Biblioteca verificada: nenhum arquivo ausente."
-                : "Verificação concluída: " + missing + " referência(s) ausente(s) removida(s). Os arquivos restantes não foram apagados.");
+            if (missing < 0) {
+                setMusicStatus("A verificação não foi salva. Sua biblioteca original foi preservada.");
+            } else {
+                setMusicStatus(missing == 0 ? "Biblioteca verificada: nenhum arquivo ausente."
+                    : "Verificação concluída: " + missing + " referência(s) ausente(s) removida(s). Os arquivos restantes não foram apagados.");
+            }
         });
         CheckBox keepPosition = new CheckBox(this);
         keepPosition.setText("Salvar posição da reprodução automaticamente");
