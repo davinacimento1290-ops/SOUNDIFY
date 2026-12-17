@@ -3026,10 +3026,8 @@ public class FloatingPlayerService extends Service {
             SharedPreferences prefs = getSharedPreferences("soundify_music", MODE_PRIVATE);
             JSONObject levels = new JSONObject(prefs.getString("equalizer_levels", "{}"));
             levels.put(String.valueOf(band), level);
-            if (!prefs.edit().putString("equalizer_levels", levels.toString()).commit()) {
-                musicEqualizer.setBandLevel(band, previous);
-                return false;
-            }
+            // SeekBar emits many progress callbacks; persist asynchronously to keep audio/UI smooth.
+            prefs.edit().putString("equalizer_levels", levels.toString()).apply();
             return true;
         } catch (Exception error) {
             android.util.Log.w("SOUNDIFY_EQ", "Falha ao salvar banda " + band, error);
