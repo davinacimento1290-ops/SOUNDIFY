@@ -2626,10 +2626,21 @@ public class FloatingPlayerService extends Service {
                 + metadata.optString("album", "") + " " + musicDisplayName(uri)).toLowerCase(java.util.Locale.ROOT);
             if (!musicSearchQuery.isEmpty() && !searchable.contains(musicSearchQuery)) continue;
             visibleTracks++;
-            String artist = metadata.optString("artist", "");
+            String artist = metadata.optString("artist", "").trim();
+            String album = metadata.optString("album", "").trim();
             String duration = formatTrackDuration(metadata.optString("duration", ""));
-            String subtitle = artist.isEmpty() ? duration : artist + (duration.isEmpty() ? "" : "  •  " + duration);
-            String label = (index == currentMusicIndex ? "♫  " : "♪  ") + trackTitle(uri);
+            StringBuilder subtitleBuilder = new StringBuilder();
+            if (!artist.isEmpty()) subtitleBuilder.append(artist);
+            if (!album.isEmpty() && !album.equalsIgnoreCase(artist)) {
+                if (subtitleBuilder.length() > 0) subtitleBuilder.append("  •  ");
+                subtitleBuilder.append(album);
+            }
+            if (!duration.isEmpty()) {
+                if (subtitleBuilder.length() > 0) subtitleBuilder.append("  •  ");
+                subtitleBuilder.append(duration);
+            }
+            String subtitle = subtitleBuilder.toString();
+            String label = trackTitle(uri);
             if (!subtitle.isEmpty()) label += "\n" + subtitle;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.HORIZONTAL);
@@ -2638,12 +2649,12 @@ public class FloatingPlayerService extends Service {
             item.setBackground(background(Color.rgb(24, 23, 20), Color.rgb(63, 38, 46), 10));
             ImageView cover = new ImageView(this);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(dp(44), dp(44));
+            LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(dp(50), dp(50));
             coverParams.rightMargin = dp(9);
             String coverPath = metadata.optString("coverPath", "");
             if (!coverPath.isEmpty()) {
                 BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inSampleSize = 4;
+                options.inSampleSize = 2;
                 android.graphics.Bitmap bitmap = BitmapFactory.decodeFile(coverPath, options);
                 if (bitmap != null) cover.setImageBitmap(bitmap);
             }
@@ -2652,11 +2663,11 @@ public class FloatingPlayerService extends Service {
                 cover.setBackgroundColor(Color.rgb(31, 28, 21));
             }
             item.addView(cover, coverParams);
-            TextView itemText = text(label, 12, index == currentMusicIndex ? Color.rgb(255, 77, 98) : Color.WHITE, index == currentMusicIndex);
+            TextView itemText = text(label + (subtitle.isEmpty() ? "" : "\\n" + subtitle), 12, index == currentMusicIndex ? Color.rgb(255, 111, 130) : Color.WHITE, index == currentMusicIndex);
             itemText.setGravity(Gravity.CENTER_VERTICAL);
-            itemText.setMaxLines(2);
+            itemText.setMaxLines(2);\n            itemText.setEllipsize(android.text.TextUtils.TruncateAt.END);
             item.addView(itemText, new LinearLayout.LayoutParams(0, -1, 1));
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, dp(58));
+            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, dp(66));
             itemParams.bottomMargin = dp(6);
             playlistContainer.addView(item, itemParams);
             item.setOnClickListener(v -> {
