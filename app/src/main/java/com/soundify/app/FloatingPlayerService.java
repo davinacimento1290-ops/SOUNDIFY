@@ -2862,6 +2862,10 @@ public class FloatingPlayerService extends Service {
     }
 
     private void showAddTrackToPlaylist(String uri) {
+        if (uri == null || !musicUris.contains(uri)) {
+            setMusicStatus("Esta música não está mais disponível na biblioteca.");
+            return;
+        }
         if (musicPlaylists.isEmpty()) {
             createMusicPlaylist();
             return;
@@ -2885,18 +2889,36 @@ public class FloatingPlayerService extends Service {
     }
 
     private void renameMusicPlaylist(String oldName) {
+        if (oldName == null || !musicPlaylists.containsKey(oldName)
+                || musicPlaylists.get(oldName) == null) {
+            setMusicStatus("Esta playlist não está mais disponível.");
+            return;
+        }
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setText(oldName);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Renomear playlist").setView(input)
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Salvar", (d, which) -> {
-                String newName = input.getText().toString().trim();
-                if (newName.isEmpty() || (!newName.equals(oldName) && musicPlaylists.containsKey(newName))) {
-                    setMusicStatus("Nome vazio ou já utilizado.");
+                String newName = input.getText() == null ? "" : input.getText().toString().trim();
+                boolean duplicate = false;
+                for (String existing : musicPlaylists.keySet()) {
+                    if (!existing.equals(oldName) && existing.equalsIgnoreCase(newName)) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (newName.isEmpty() || newName.length() > 48 || duplicate) {
+                    setMusicStatus("Nome vazio, muito longo ou já utilizado.");
+                    input.setError("Escolha um nome diferente (até 48 caracteres).");
                     return;
                 }
-                ArrayList<String> tracks = musicPlaylists.remove(oldName);
+                ArrayList<String> tracks = musicPlaylists.get(oldName);
+                if (tracks == null) {
+                    setMusicStatus("Esta playlist não está mais disponível.");
+                    return;
+                }
+                musicPlaylists.remove(oldName);
                 musicPlaylists.put(newName, tracks);
                 if (!persistMusicCollections()) {
                     musicPlaylists.remove(newName);
@@ -2911,6 +2933,10 @@ public class FloatingPlayerService extends Service {
     }
 
     private void confirmDeleteMusicPlaylist(String name) {
+        if (name == null || !musicPlaylists.containsKey(name)) {
+            setMusicStatus("Esta playlist não está mais disponível.");
+            return;
+        }
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Excluir playlist?")
             .setMessage("As músicas originais continuarão na biblioteca.")
             .setNegativeButton("Cancelar", null)
