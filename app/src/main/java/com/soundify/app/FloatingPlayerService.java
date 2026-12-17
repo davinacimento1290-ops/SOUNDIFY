@@ -2492,7 +2492,9 @@ public class FloatingPlayerService extends Service {
                 try { historyEntry.put("uri", newUri); } catch (Exception ignored) { }
             }
         }
-        favoriteMusicUris.remove(oldUri);
+        // Keep favorite membership linked to the trashed URI so restoring the file
+        // restores its favorite state instead of silently losing the user's choice.
+        if (favoriteMusicUris.remove(oldUri)) favoriteMusicUris.add(newUri);
         for (ArrayList<String> tracks : musicPlaylists.values()) {
             for (int i = 0; i < tracks.size(); i++) if (oldUri.equals(tracks.get(i))) tracks.set(i, newUri);
         }
