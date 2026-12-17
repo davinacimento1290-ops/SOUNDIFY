@@ -531,11 +531,13 @@ public class FloatingPlayerService extends Service {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
-        b.setTextSize(13);
-        b.setTextColor(Color.rgb(255, 232, 235));
-        b.setMinHeight(dp(44));
-        b.setPadding(dp(12), dp(5), dp(12), dp(5));
-        b.setBackground(background(Color.rgb(27, 20, 24), Color.rgb(94, 43, 54), 13));
+        b.setTextSize(12);
+        b.setTextColor(Color.rgb(250, 238, 240));
+        b.setMinHeight(dp(42));
+        b.setPadding(dp(10), dp(4), dp(10), dp(4));
+        b.setBackground(background(Color.rgb(31, 22, 27), Color.rgb(91, 48, 60), 14));
+        if (Build.VERSION.SDK_INT >= 21) b.setStateListAnimator(null);
+        b.setIncludeFontPadding(false);
         return b;
     }
 
@@ -724,10 +726,11 @@ public class FloatingPlayerService extends Service {
         homeNowPlaying.addView(homePlaybackButton, new LinearLayout.LayoutParams(dp(46), dp(44)));
 
         // Atalho persistente de repetição na central do player flutuante.
-        Button floatingRepeatButton = button(repeatMode == 2 ? "↻  REPETIR FAIXA: ATIVO"
-            : "↻  REPETIR FAIXA: DESATIVADO");
-        LinearLayout.LayoutParams floatingRepeatParams = new LinearLayout.LayoutParams(-1, dp(40));
-        floatingRepeatParams.setMargins(0, dp(2), 0, dp(7));
+        Button floatingRepeatButton = button(repeatMode == 2 ? "↻  Repetição da faixa · Ativa"
+            : "↻  Repetição da faixa · Desativada");
+        LinearLayout.LayoutParams floatingRepeatParams = new LinearLayout.LayoutParams(-2, dp(36));
+        floatingRepeatParams.gravity = Gravity.END;
+        floatingRepeatParams.setMargins(0, dp(1), 0, dp(8));
         playerHome.addView(floatingRepeatButton, floatingRepeatParams);
         floatingRepeatButton.setOnClickListener(v -> {
             int previousMode = repeatMode;
@@ -735,12 +738,12 @@ public class FloatingPlayerService extends Service {
             if (!persistMusicCollections()) {
                 repeatMode = previousMode;
                 floatingRepeatButton.setText(repeatMode == 2
-                    ? "↻  REPETIR FAIXA: ATIVO" : "↻  REPETIR FAIXA: DESATIVADO");
+                    ? "↻  Repetição da faixa · Ativa" : "↻  Repetição da faixa · Desativada");
                 setMusicStatus("Não foi possível salvar a repetição. A configuração anterior foi mantida.");
                 return;
             }
             floatingRepeatButton.setText(repeatMode == 2
-                ? "↻  REPETIR FAIXA: ATIVO" : "↻  REPETIR FAIXA: DESATIVADO");
+                ? "↻  Repetição da faixa · Ativa" : "↻  Repetição da faixa · Desativada");
             if (musicPlayer != null) {
                 setMusicStatus(repeatMode == 2
                     ? "Repetição contínua ativada. A faixa recomeçará ao terminar."
@@ -1015,9 +1018,10 @@ public class FloatingPlayerService extends Service {
         ));
         panel = scroll;
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
-        int width = Math.max(dp(280), Math.min(screenWidth - dp(24), dp(520)));
-        int availableHeight = getResources().getDisplayMetrics().heightPixels - dp(100);
-        int height = Math.min(Math.max(dp(300), availableHeight), dp(620));
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        int width = Math.min(Math.max(dp(180), screenWidth - dp(20)), dp(520));
+        int availableHeight = Math.max(dp(180), screenHeight - dp(56));
+        int height = Math.min(availableHeight, dp(680));
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
             width, height,
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -1038,35 +1042,78 @@ public class FloatingPlayerService extends Service {
     private void addPlayerModuleRow(LinearLayout parent, String[] icons, String[] labels, String[] modules) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(82));
-        rowParams.topMargin = dp(5);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(102));
+        rowParams.topMargin = dp(7);
         parent.addView(row, rowParams);
         for (int i = 0; i < labels.length; i++) {
             final String module = modules[i];
             final String label = labels[i];
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(3), dp(5), dp(3), dp(5));
+            tile.setGravity(Gravity.CENTER_VERTICAL);
+            tile.setPadding(dp(9), dp(8), dp(7), dp(7));
             GradientDrawable tileSurface = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.rgb(35, 30, 21), Color.rgb(20, 19, 17)});
-            tileSurface.setCornerRadius(dp(15));
-            tileSurface.setStroke(dp(1), Color.rgb(68, 43, 49));
+                new int[]{Color.rgb(39, 25, 30), Color.rgb(17, 17, 19)});
+            tileSurface.setCornerRadius(dp(17));
+            tileSurface.setStroke(dp(1), Color.rgb(69, 43, 51));
             tile.setBackground(tileSurface);
-            tile.setElevation(dp(1));
+            tile.setElevation(dp(2));
             tile.setClickable(true);
             tile.setFocusable(true);
+            if (Build.VERSION.SDK_INT >= 21) tile.setStateListAnimator(null);
+
             LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, -1, 1);
             tileParams.setMargins(dp(3), 0, dp(3), 0);
             row.addView(tile, tileParams);
-            TextView icon = text(icons[i], 23, Color.rgb(255, 77, 98), true);
+
+            LinearLayout iconHolder = new LinearLayout(this);
+            iconHolder.setGravity(Gravity.CENTER);
+            GradientDrawable iconSurface = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(91, 31, 47), Color.rgb(43, 22, 30)});
+            iconSurface.setCornerRadius(dp(13));
+            iconSurface.setStroke(dp(1), Color.rgb(117, 48, 65));
+            iconHolder.setBackground(iconSurface);
+            tile.addView(iconHolder, new LinearLayout.LayoutParams(dp(42), dp(40)));
+
+            TextView icon = text(icons[i], 22, Color.rgb(255, 111, 130), true);
             icon.setGravity(Gravity.CENTER);
-            tile.addView(icon, new LinearLayout.LayoutParams(-1, dp(38)));
+            iconHolder.addView(icon, new LinearLayout.LayoutParams(-1, -1));
+
             TextView title = text(label, 10, Color.WHITE, true);
-            title.setGravity(Gravity.CENTER);
-            tile.addView(title, new LinearLayout.LayoutParams(-1, dp(28)));
+            title.setGravity(Gravity.CENTER_VERTICAL);
+            title.setMaxLines(1);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, dp(23));
+            titleParams.topMargin = dp(6);
+            tile.addView(title, titleParams);
+
+            TextView hint = text(playerModuleHint(module), 8, Color.rgb(164, 151, 155), false);
+            hint.setMaxLines(1);
+            hint.setSingleLine(true);
+            hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            tile.addView(hint, new LinearLayout.LayoutParams(-1, dp(14)));
             tile.setOnClickListener(v -> openPlayerModule(module, label));
+        }
+    }
+
+    private String playerModuleHint(String module) {
+        switch (module) {
+            case "library": return "Suas faixas";
+            case "playlists": return "Coleções";
+            case "favorites": return "Salvas por você";
+            case "equalizer": return "Som personalizado";
+            case "lyrics": return "Acompanhar música";
+            case "timer": return "Tempo de reprodução";
+            case "history": return "Tocadas recentemente";
+            case "visualizer": return "Sinal de áudio";
+            case "settings": return "Ajustes do player";
+            case "notes": return "Notas locais";
+            case "storage": return "Privacidade e arquivos";
+            case "global": return "Biblioteca compartilhada";
+            default: return "Abrir recurso";
         }
     }
 
