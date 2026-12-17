@@ -1889,11 +1889,51 @@ public class FloatingPlayerService extends Service {
                 MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                 int restored = 0;
                 for (String uri : recovered.keySet()) {
-                    if (!musicTrashUris.contains(uri) && !musicUris.contains(uri)) {
+                    if (musicTrashUris.contains(uri) || musicUris.contains(uri)) continue;
+
+                    // If the process died after renameTo() but before saving the index,
+                    // reconnect the trashed file to its previous library references by SHA-256.
+                    String recoveredHash = recovered.get(uri).optString("sha256", "");
+                    String previousUri = null;
+                    if (!recoveredHash.isEmpty()) {
+                        for (String candidate : musicUris) {
+                            File candidateFile = fileFromMusicUri(candidate);
+                            if (candidateFile != null && candidateFile.isFile()) continue;
+                            JSONObject previousMetadata = musicMetadata.get(candidate);
+                            if (previousMetadata != null
+                                    && recoveredHash.equals(previousMetadata.optString("sha256", ""))) {
+                                previousUri = candidate;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (previousUri != null) {
+                        musicUris.remove(previousUri);
+                        if (favoriteMusicUris.remove(previousUri)) favoriteMusicUris.add(uri);
+                        for (ArrayList<String> tracks : musicPlaylists.values()) {
+                            for (int i = 0; i < tracks.size(); i++) {
+                                if (previousUri.equals(tracks.get(i))) tracks.set(i, uri);
+                            }
+                        }
+                        for (int i = 0; i < playbackQueue.size(); i++) {
+                            if (previousUri.equals(playbackQueue.get(i))) playbackQueue.set(i, uri);
+                        }
+                        String previousLyrics = trackLyrics.remove(previousUri);
+                        if (previousLyrics != null) trackLyrics.put(uri, previousLyrics);
+                        JSONObject previousMetadata = musicMetadata.remove(previousUri);
+                        musicMetadata.put(uri, previousMetadata == null ? recovered.get(uri) : previousMetadata);
+                        for (JSONObject historyEntry : playbackHistory) {
+                            if (previousUri.equals(historyEntry.optString("uri", ""))) {
+                                try { historyEntry.put("uri", uri); } catch (Exception ignored) { }
+                            }
+                        }
+                        if (currentMusicIndex >= musicUris.size()) currentMusicIndex = -1;
+                    } else {
                         musicTrashUris.add(uri);
                         musicMetadata.put(uri, recovered.get(uri));
-                        restored++;
                     }
+                    restored++;
                 }
                 if (restored == 0) return;
                 if (!persistMusicPlaylist()) {
