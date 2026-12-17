@@ -201,7 +201,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < order.size(); i += 2) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, dp(132));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, dp(140));
             rp.topMargin = dp(10);
             host.addView(row, rp);
             for (int j = i; j < Math.min(i + 2, order.size()); j++) {
@@ -211,9 +211,10 @@ public final class MainActivity extends Activity {
                 card.setOrientation(LinearLayout.VERTICAL);
                 card.setGravity(Gravity.CENTER_VERTICAL);
                 card.setPadding(dp(14), dp(13), dp(12), dp(12));
-                card.setBackground(shape(SURFACE, 0xFF393039, 17, 1));
+                card.setBackground(gradient(new int[]{0xFF21191E, 0xFF121316}, 18, 0xFF59313D));
                 card.setClickable(true);
                 card.setFocusable(true);
+                if (Build.VERSION.SDK_INT >= 21) card.setStateListAnimator(null);
 
                 LinearLayout top = new LinearLayout(this);
                 top.setGravity(Gravity.CENTER_VERTICAL);
@@ -221,10 +222,11 @@ public final class MainActivity extends Activity {
                 icon.setGravity(Gravity.CENTER);
                 icon.setBackground(shape(0xFF301B22, 0xFF713544, 12, 1));
                 top.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(38)));
-                TextView move = text("↕", 17, 0xFFB9AAB0, true);
+                TextView move = text("↗", 12, 0xFF8D7B82, true);
                 move.setGravity(Gravity.CENTER);
-                LinearLayout.LayoutParams moveParams = new LinearLayout.LayoutParams(dp(32), dp(36));
+                LinearLayout.LayoutParams moveParams = new LinearLayout.LayoutParams(dp(28), dp(28));
                 moveParams.leftMargin = dp(5);
+                move.setBackground(shape(0xFF241A20, 0xFF49303A, 10, 1));
                 top.addView(move, moveParams);
                 card.addView(top);
 
