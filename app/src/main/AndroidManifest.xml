@@ -17,7 +17,7 @@
         <activity android:name=".AccountActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".DonoActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".TermsOfUseActivity" android:exported="false" android:screenOrientation="portrait" />
-        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
+        <activity android:name=".MainActivity" android:exported="true" android:resizeableActivity="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
