@@ -194,61 +194,62 @@ public final class MainActivity extends Activity {
 
         String[] titles = {"Biblioteca", "GLOBAL / DONO", "Letras e idioma",
             "Cronômetro", "Backup e recuperação", "Configurações"};
-        String[] descriptions = {"Suas músicas e arquivos", "Catálogo compartilhado",
-            "Letras e recursos de idioma", "Temporizador e controle de tempo",
-            "Proteja sua coleção", "Ajustes do player flutuante"};
-        String[] icons = {"♫", "▤", "≋", "◷", "▣", "⚙"};
-        for (int i = 0; i < order.size(); i += 2) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, dp(140));
-            rp.topMargin = dp(10);
-            host.addView(row, rp);
-            for (int j = i; j < Math.min(i + 2, order.size()); j++) {
-                final String id = order.get(j);
-                int index = shortcutIndex(id);
-                LinearLayout card = new LinearLayout(this);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setPadding(dp(14), dp(13), dp(12), dp(12));
-                card.setBackground(gradient(new int[]{0xFF21191E, 0xFF121316}, 18, 0xFF59313D));
-                card.setClickable(true);
-                card.setFocusable(true);
-                if (Build.VERSION.SDK_INT >= 21) card.setStateListAnimator(null);
+        String[] descriptions = {"Suas músicas, álbuns e arquivos locais",
+            "Explore o catálogo compartilhado", "Acompanhe letras e recursos de idioma",
+            "Defina quando a reprodução deve parar", "Proteja e recupere sua coleção",
+            "Personalize os controles e o player"};
+        String[] icons = {"♫", "◎", "≋", "◷", "↻", "⚙"};
+        String[] overlines = {"SUA COLEÇÃO", "CATÁLOGO", "EXPERIÊNCIA", "CONTROLE",
+            "SEGURANÇA", "PREFERÊNCIAS"};
 
-                LinearLayout top = new LinearLayout(this);
-                top.setGravity(Gravity.CENTER_VERTICAL);
-                TextView icon = text(icons[index], 21, 0xFFFF6578, true);
-                icon.setGravity(Gravity.CENTER);
-                icon.setBackground(shape(0xFF301B22, 0xFF713544, 12, 1));
-                top.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(38)));
-                TextView move = text("↗", 12, 0xFF8D7B82, true);
-                move.setGravity(Gravity.CENTER);
-                LinearLayout.LayoutParams moveParams = new LinearLayout.LayoutParams(dp(28), dp(28));
-                moveParams.leftMargin = dp(5);
-                move.setBackground(shape(0xFF241A20, 0xFF49303A, 10, 1));
-                top.addView(move, moveParams);
-                card.addView(top);
+        for (int i = 0; i < order.size(); i++) {
+            final String id = order.get(i);
+            int index = shortcutIndex(id);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(dp(13), dp(10), dp(12), dp(10));
+            card.setBackground(shape(0xFF151316, 0xFF30242A, 16, 1));
+            card.setClickable(true);
+            card.setFocusable(true);
+            if (Build.VERSION.SDK_INT >= 21) card.setStateListAnimator(null);
 
-                TextView name = text(titles[index], 13, Color.WHITE, true);
-                LinearLayout.LayoutParams np = wrap();
-                np.topMargin = dp(9);
-                card.addView(name, np);
-                TextView desc = text(descriptions[index], 10, MUTED, false);
-                desc.setMaxLines(2);
-                LinearLayout.LayoutParams dp = wrap();
-                dp.topMargin = dp(4);
-                card.addView(desc, dp);
+            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, dp(76));
+            cardParams.topMargin = dp(8);
+            host.addView(card, cardParams);
 
-                card.setOnClickListener(v -> openShortcut(id));
-                card.setOnLongClickListener(v -> {
-                    showShortcutOrderDialog(id);
-                    return true;
-                });
-                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1);
-                if (j % 2 == 1) cp.leftMargin = dp(9);
-                row.addView(card, cp);
-            }
+            TextView icon = text(icons[index], 23, 0xFFFF7588, true);
+            icon.setGravity(Gravity.CENTER);
+            icon.setBackground(shape(0xFF2A171E, 0xFF63313D, 14, 1));
+            card.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+            LinearLayout copy = new LinearLayout(this);
+            copy.setOrientation(LinearLayout.VERTICAL);
+            copy.setGravity(Gravity.CENTER_VERTICAL);
+            copy.setPadding(dp(12), 0, dp(5), 0);
+            card.addView(copy, new LinearLayout.LayoutParams(0, -1, 1));
+
+            TextView overline = text(overlines[index], 8, 0xFFFF8797, true);
+            copy.addView(overline, new LinearLayout.LayoutParams(-1, dp(13)));
+            TextView name = text(titles[index], 13, Color.WHITE, true);
+            name.setMaxLines(1);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(-1, dp(22));
+            nameParams.topMargin = dp(1);
+            copy.addView(name, nameParams);
+            TextView desc = text(descriptions[index], 10, MUTED, false);
+            desc.setMaxLines(1);
+            desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(desc, new LinearLayout.LayoutParams(-1, dp(17)));
+
+            TextView arrow = text("›", 25, 0xFFB77B88, false);
+            arrow.setGravity(Gravity.CENTER);
+            card.addView(arrow, new LinearLayout.LayoutParams(dp(24), dp(42)));
+            card.setOnClickListener(v -> openShortcut(id));
+            card.setOnLongClickListener(v -> {
+                showShortcutOrderDialog(id);
+                return true;
+            });
         }
     }
 
