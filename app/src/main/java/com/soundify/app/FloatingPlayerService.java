@@ -114,6 +114,7 @@ public class FloatingPlayerService extends Service {
     private TextView nowPlayingSubtitle;
     private ImageView nowPlayingCover;
     private Button nowPlayingFavoriteButton;
+    private String nowPlayingCoverKey = "";
     private View nowPlayingGestureSurface;
     private SeekBar musicSeekBar;
     private SeekBar musicVolumeBar;
@@ -3864,14 +3865,19 @@ public class FloatingPlayerService extends Service {
 
     private void refreshNowPlayingArtwork() {
         if (nowPlayingCover == null) return;
+        String uri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+            ? musicUris.get(currentMusicIndex) : "";
+        String path = uri.isEmpty() ? "" : metadataFor(uri).optString("coverPath", "");
+        String key = uri + "|" + path;
+        if (key.equals(nowPlayingCoverKey)) return;
+        nowPlayingCoverKey = key;
         nowPlayingCover.setImageDrawable(null);
-        if (currentMusicIndex < 0 || currentMusicIndex >= musicUris.size()) {
+        if (uri.isEmpty()) {
             nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
             nowPlayingCover.setBackground(background(Color.rgb(55, 24, 36),
                 Color.rgb(151, 57, 80), 14));
             return;
         }
-        String path = metadataFor(musicUris.get(currentMusicIndex)).optString("coverPath", "");
         if (path.isEmpty()) {
             nowPlayingCover.setImageResource(android.R.drawable.ic_media_play);
             nowPlayingCover.setBackground(background(Color.rgb(55, 24, 36),
@@ -4505,6 +4511,10 @@ public class FloatingPlayerService extends Service {
                             return;
                         }
                         renderMusicPlaylist();
+                        if (trackUri.equals(currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+                                ? musicUris.get(currentMusicIndex) : "")) {
+                            refreshNowPlayingArtwork();
+                        }
                         if (!oldPath.isEmpty() && !oldPath.equals(savedTarget.getAbsolutePath())) {
                             File old = new File(oldPath);
                             if (old.isFile()) old.delete();
@@ -5680,7 +5690,7 @@ public class FloatingPlayerService extends Service {
         lyricsDisplay = null; lyricsScroll = null;
         musicSeekBar = null; musicVolumeBar = null; playbackTimeText = null; userSeeking = false;
         nowPlayingTitle = null; nowPlayingSubtitle = null; nowPlayingCover = null;
-        nowPlayingFavoriteButton = null; nowPlayingGestureSurface = null;
+        nowPlayingFavoriteButton = null; nowPlayingCoverKey = ""; nowPlayingGestureSurface = null;
         playerGestureController = null;
         handler.removeCallbacks(playbackProgressTask);
     }
