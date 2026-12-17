@@ -1714,6 +1714,7 @@ public class FloatingPlayerService extends Service {
         // e depois procura letras incorporadas ou disponíveis no catálogo.
         if (!legacyUris.isEmpty()) importMusicFiles(legacyUris);
         recoverOrphanedMusicFiles();
+        recoverOrphanedTrashFiles();
         scanExistingTracksForEmbeddedLyrics();
     }
 
@@ -1835,6 +1836,73 @@ public class FloatingPlayerService extends Service {
                     if (panelOpen) renderMusicPlaylist();
                     scanExistingTracksForEmbeddedLyrics();
                 }
+            });
+        });
+    }
+
+    /**
+     * Recovers audio files moved to the trash directory if the process stopped
+     * between the physical move and the SharedPreferences commit.
+     */
+    private void recoverOrphanedTrashFiles() {
+        File trashDirectory = new File(getFilesDir(), "music-trash");
+        File[] files = trashDirectory.listFiles();
+        if (files == null || files.length == 0) return;
+
+        LinkedHashSet<String> known = new LinkedHashSet<>(musicTrashUris);
+        ArrayList<File> candidates = new ArrayList<>();
+        for (File file : files) {
+            if (!LocalMusicVault.isAudioFile(file)) continue;
+            String uri = Uri.fromFile(file).toString();
+            if (!known.contains(uri)) candidates.add(file);
+        }
+        if (candidates.isEmpty()) return;
+
+        mediaImports.execute(() -> {
+            HashMap<String, JSONObject> recovered = new HashMap<>();
+            for (File file : candidates) {
+                try {
+                    JSONObject metadata;
+                    try { metadata = readTrackMetadata(file); }
+                    catch (Exception metadataError) {
+                        metadata = new JSONObject();
+                        String title = file.getName();
+                        int dot = title.lastIndexOf('.');
+                        if (dot > 0) title = title.substring(0, dot);
+                        metadata.put("title", title);
+                        metadata.put("artist", "Desconhecido");
+                        metadata.put("album", "");
+                        metadata.put("duration", "0");
+                        metadata.put("hasAudio", "yes");
+                    }
+                    if ("no".equalsIgnoreCase(metadata.optString("hasAudio"))) continue;
+                    metadata.put("sha256", LocalMusicVault.sha256(file));
+                    metadata.put("storedBytes", file.length());
+                    recovered.put(Uri.fromFile(file).toString(), metadata);
+                } catch (Exception error) {
+                    android.util.Log.e("SOUNDIFY_TRASH", "Falha ao recuperar arquivo da lixeira", error);
+                }
+            }
+            if (serviceDestroyed || recovered.isEmpty()) return;
+            handler.post(() -> {
+                if (serviceDestroyed) return;
+                MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
+                int restored = 0;
+                for (String uri : recovered.keySet()) {
+                    if (!musicTrashUris.contains(uri) && !musicUris.contains(uri)) {
+                        musicTrashUris.add(uri);
+                        musicMetadata.put(uri, recovered.get(uri));
+                        restored++;
+                    }
+                }
+                if (restored == 0) return;
+                if (!persistMusicPlaylist()) {
+                    snapshot.restore();
+                    setMusicStatus("Um arquivo da lixeira foi recuperado, mas o índice não pôde ser salvo. Ele será verificado novamente.");
+                    return;
+                }
+                setMusicStatus(restored + " arquivo(s) recuperado(s) na lixeira após uma interrupção.");
+                if (panelOpen) renderMusicPlaylist();
             });
         });
     }
