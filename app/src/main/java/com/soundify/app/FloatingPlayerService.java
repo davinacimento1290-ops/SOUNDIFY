@@ -2943,9 +2943,6 @@ public class FloatingPlayerService extends Service {
         }
         setMusicStatus(removing ? "Removida dos favoritos." : "Adicionada aos favoritos.");
         renderMusicPlaylist();
-        if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) {
-            buildFavoritesModule();
-        }
     }
 
     private void playFavorites() {
