@@ -322,9 +322,10 @@ public final class MainActivity extends Activity {
             card.setBackground(gradient(new int[]{0xFF21191E, 0xFF141316}, 17, 0xFF59313D));
             card.setClickable(true);
             card.setFocusable(true);
-            TextView icon = text(icons[i], 22, GOLD, true);\n            if (Build.VERSION.SDK_INT >= 21) card.setStateListAnimator(null);
+            TextView icon = text(icons[i], 22, GOLD, true);
+            if (Build.VERSION.SDK_INT >= 21) card.setStateListAnimator(null);
             icon.setGravity(Gravity.CENTER);
-            icon.setBackground(shape(0xFF2A2418, 0xFF57472A, 12, 1));
+            icon.setBackground(shape(0xFF3B1D29, 0xFF754052, 12, 1));
             card.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(40)));
             TextView name = text(titles[i], 13, Color.WHITE, true);
             LinearLayout.LayoutParams np = wrap();
