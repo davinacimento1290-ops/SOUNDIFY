@@ -759,9 +759,13 @@ public class FloatingPlayerService extends Service {
             new String[]{"Biblioteca", "Playlists", "Favoritos"},
             new String[]{"library", "playlists", "favorites"});
         addPlayerModuleRow(playerHome,
-            new String[]{"〽", "≋", "◷"},
-            new String[]{"Equalizador", "Letras", "Cronômetro"},
-            new String[]{"equalizer", "lyrics", "timer"});
+            new String[]{"〽", "≋", "▱"},
+            new String[]{"Equalizador", "Letras sincronizadas", "Letra compacta"},
+            new String[]{"equalizer", "lyrics", "compact_lyrics"});
+        addPlayerModuleRow(playerHome,
+            new String[]{"☷", "▣", "◷"},
+            new String[]{"Fila de reprodução", "Lixeira", "Cronômetro"},
+            new String[]{"queue", "trash", "timer"});
         addPlayerModuleRow(playerHome,
             new String[]{"◴", "▥", "⚙"},
             new String[]{"Histórico", "Visualizador", "Configurações"},
@@ -1465,6 +1469,24 @@ public class FloatingPlayerService extends Service {
         }
         if ("playlists".equals(module)) {
             buildPlaylistsModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+            return;
+        }
+        if ("queue".equals(module)) {
+            buildQueueModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+            return;
+        }
+        if ("trash".equals(module)) {
+            buildTrashModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+            return;
+        }
+        if ("compact_lyrics".equals(module)) {
+            buildCompactLyricsModule();
             playerModuleScreen.setVisibility(View.VISIBLE);
             animateScreenIn(playerModuleScreen);
             return;
@@ -4621,6 +4643,262 @@ public class FloatingPlayerService extends Service {
             item.addView(arrow, new LinearLayout.LayoutParams(dp(24), dp(38)));
             item.setOnClickListener(v -> showPlaylistActions(name));
         }
+    }
+
+    private void buildQueueModule() {
+        playerModuleScreen.removeAllViews();
+        addModuleBackButton();
+        playerModuleScreen.addView(text("FILA DE REPRODUÇÃO", 15,
+            Color.rgb(255, 111, 130), true), new LinearLayout.LayoutParams(-1, dp(32)));
+        ArrayList<String> queue = new ArrayList<>();
+        ArrayList<String> source = playbackQueue.isEmpty()
+            ? new ArrayList<>(musicUris) : new ArrayList<>(playbackQueue);
+        for (String uri : source) {
+            if (uri != null && musicUris.contains(uri) && !queue.contains(uri)) queue.add(uri);
+        }
+        TextView count = text(queue.size() + (queue.size() == 1 ? " faixa na fila" : " faixas na fila"),
+            10, Color.rgb(174, 157, 164), false);
+        playerModuleScreen.addView(count, new LinearLayout.LayoutParams(-1, dp(24)));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button add = button("+  ADICIONAR DA BIBLIOTECA");
+        Button clear = button("LIMPAR");
+        actions.addView(add, new LinearLayout.LayoutParams(0, dp(42), 1));
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(dp(82), dp(42));
+        clearParams.leftMargin = dp(6);
+        actions.addView(clear, clearParams);
+        playerModuleScreen.addView(actions);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(6), 0, dp(8));
+        scroll.addView(list);
+        playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        Runnable render = () -> {
+            list.removeAllViews();
+            count.setText(queue.size() + (queue.size() == 1 ? " faixa na fila" : " faixas na fila"));
+            if (queue.isEmpty()) {
+                TextView empty = text("Sua fila está vazia. Adicione músicas da biblioteca para montar a próxima reprodução.",
+                    12, Color.rgb(174, 157, 164), false);
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(dp(16), dp(28), dp(16), dp(28));
+                empty.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(76, 42, 53), 15));
+                list.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+                return;
+            }
+            for (int i = 0; i < queue.size(); i++) {
+                final String uri = queue.get(i);
+                final int position = i;
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(9), dp(5), dp(6), dp(5));
+                row.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(73, 40, 51), 12));
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(58));
+                rowParams.bottomMargin = dp(6);
+                list.addView(row, rowParams);
+                TextView number = text(String.valueOf(i + 1), 11, Color.rgb(255, 111, 130), true);
+                number.setGravity(Gravity.CENTER);
+                row.addView(number, new LinearLayout.LayoutParams(dp(26), -1));
+                TextView title = text(trackTitle(uri), 11, Color.WHITE, true);
+                title.setSingleLine(true);
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
+                Button up = button("↑");
+                Button play = button("▶");
+                Button remove = button("×");
+                row.addView(up, new LinearLayout.LayoutParams(dp(34), dp(38)));
+                row.addView(play, new LinearLayout.LayoutParams(dp(38), dp(38)));
+                row.addView(remove, new LinearLayout.LayoutParams(dp(34), dp(38)));
+                up.setEnabled(position > 0);
+                up.setOnClickListener(v -> {
+                    ArrayList<String> previous = new ArrayList<>(playbackQueue);
+                    queue.remove(uri);
+                    queue.add(Math.max(0, position - 1), uri);
+                    playbackQueue.clear(); playbackQueue.addAll(queue);
+                    if (!persistMusicPlaylist()) {
+                        playbackQueue.clear(); playbackQueue.addAll(previous);
+                        queue.clear(); queue.addAll(previous.isEmpty() ? musicUris : previous);
+                        setMusicStatus("Não foi possível salvar a nova ordem da fila.");
+                    } else persistPlaybackSession();
+                    render.run();
+                });
+                play.setOnClickListener(v -> {
+                    int index = musicUris.indexOf(uri);
+                    if (index >= 0) {
+                        playbackQueue.clear(); playbackQueue.addAll(queue);
+                        persistMusicPlaylist();
+                        playMusic(index);
+                    }
+                });
+                remove.setOnClickListener(v -> {
+                    ArrayList<String> previous = new ArrayList<>(playbackQueue);
+                    queue.remove(uri);
+                    playbackQueue.clear(); playbackQueue.addAll(queue);
+                    if (!persistMusicPlaylist()) {
+                        playbackQueue.clear(); playbackQueue.addAll(previous);
+                        queue.clear(); queue.addAll(previous.isEmpty() ? musicUris : previous);
+                        setMusicStatus("Não foi possível remover a faixa da fila.");
+                    } else persistPlaybackSession();
+                    render.run();
+                });
+                title.setOnClickListener(v -> play.performClick());
+            }
+        };
+        add.setOnClickListener(v -> {
+            ArrayList<String> available = new ArrayList<>();
+            ArrayList<String> labels = new ArrayList<>();
+            for (String uri : musicUris) if (!queue.contains(uri)) {
+                available.add(uri); labels.add(trackTitle(uri));
+            }
+            if (available.isEmpty()) {
+                setMusicStatus("Todas as músicas da biblioteca já estão na fila.");
+                return;
+            }
+            boolean[] checked = new boolean[available.size()];
+            new AlertDialog.Builder(this).setTitle("Adicionar músicas à fila")
+                .setMultiChoiceItems(labels.toArray(new String[0]), checked,
+                    (dialog, which, selected) -> checked[which] = selected)
+                .setPositiveButton("Adicionar", (dialog, which) -> {
+                    ArrayList<String> previous = new ArrayList<>(playbackQueue);
+                    for (int i = 0; i < available.size(); i++) if (checked[i]) queue.add(available.get(i));
+                    playbackQueue.clear(); playbackQueue.addAll(queue);
+                    if (!persistMusicPlaylist()) {
+                        playbackQueue.clear(); playbackQueue.addAll(previous);
+                        queue.clear(); queue.addAll(previous.isEmpty() ? musicUris : previous);
+                        setMusicStatus("Não foi possível salvar as faixas adicionadas.");
+                    } else {
+                        persistPlaybackSession();
+                        setMusicStatus("Fila atualizada.");
+                    }
+                    render.run();
+                }).setNegativeButton("Cancelar", null).show();
+        });
+        clear.setOnClickListener(v -> {
+            if (queue.isEmpty()) return;
+            new AlertDialog.Builder(this).setTitle("Limpar fila?")
+                .setMessage("As músicas continuam na biblioteca. Apenas a fila será esvaziada.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Limpar", (dialog, which) -> {
+                    ArrayList<String> previous = new ArrayList<>(playbackQueue);
+                    queue.clear(); playbackQueue.clear();
+                    if (!persistMusicPlaylist()) {
+                        playbackQueue.clear(); playbackQueue.addAll(previous);
+                        queue.addAll(previous);
+                        setMusicStatus("Não foi possível limpar a fila.");
+                    } else {
+                        persistPlaybackSession();
+                        setMusicStatus("Fila limpa. Sua biblioteca foi preservada.");
+                    }
+                    render.run();
+                }).show();
+        });
+        render.run();
+    }
+
+    private void buildTrashModule() {
+        playerModuleScreen.removeAllViews();
+        addModuleBackButton();
+        playerModuleScreen.addView(text("LIXEIRA DE MÚSICAS", 15,
+            Color.rgb(255, 111, 130), true), new LinearLayout.LayoutParams(-1, dp(32)));
+        TextView hint = text("Restaure faixas para a biblioteca ou exclua somente quando confirmar.",
+            10, Color.rgb(174, 157, 164), false);
+        playerModuleScreen.addView(hint, new LinearLayout.LayoutParams(-1, dp(32)));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(5), 0, dp(8));
+        scroll.addView(list);
+        playerModuleScreen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        ArrayList<String> items = new ArrayList<>(musicTrashUris);
+        if (items.isEmpty()) {
+            TextView empty = text("A lixeira está vazia. As músicas removidas da biblioteca aparecerão aqui.",
+                12, Color.rgb(174, 157, 164), false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(16), dp(28), dp(16), dp(28));
+            empty.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(76, 42, 53), 15));
+            list.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+            return;
+        }
+        for (String uri : items) {
+            if (uri == null || !musicTrashUris.contains(uri)) continue;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(11), dp(9), dp(11), dp(9));
+            card.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(73, 40, 51), 13));
+            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
+            cardParams.bottomMargin = dp(7);
+            list.addView(card, cardParams);
+            TextView title = text(trackTitle(uri), 12, Color.WHITE, true);
+            title.setMaxLines(2);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            card.addView(title, new LinearLayout.LayoutParams(-1, -2));
+            TextView detail = text("Arquivo armazenado na lixeira", 9,
+                Color.rgb(174, 157, 164), false);
+            card.addView(detail, new LinearLayout.LayoutParams(-1, dp(22)));
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            Button restore = button("RESTAURAR");
+            Button delete = button("EXCLUIR");
+            actions.addView(restore, new LinearLayout.LayoutParams(0, dp(38), 1));
+            LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(0, dp(38), 1);
+            deleteParams.leftMargin = dp(7);
+            actions.addView(delete, deleteParams);
+            card.addView(actions);
+            restore.setOnClickListener(v -> {
+                String restored = restoreTrashItem(uri);
+                if (restored != null) buildTrashModule();
+            });
+            delete.setOnClickListener(v -> {
+                confirmPermanentDelete(uri);
+                handler.postDelayed(() -> {
+                    if (playerModuleScreen != null && playerModuleScreen.getVisibility() == View.VISIBLE) buildTrashModule();
+                }, 250);
+            });
+        }
+    }
+
+    private void buildCompactLyricsModule() {
+        playerModuleScreen.removeAllViews();
+        addModuleBackButton();
+        playerModuleScreen.addView(text("LETRA COMPACTA", 15,
+            Color.rgb(255, 111, 130), true), new LinearLayout.LayoutParams(-1, dp(30)));
+        currentLyricsUri = currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()
+            ? musicUris.get(currentMusicIndex) : null;
+        lastRenderedLyricsUri = null;
+        lastRenderedLyricsText = null;
+        lastRenderedLyricsLine = Integer.MIN_VALUE;
+        lastLyricsSecond = -1;
+        lyricsTrackLabel = text(currentLyricsUri == null ? "Nenhuma música selecionada"
+            : trackTitle(currentLyricsUri), 11, Color.WHITE, true);
+        lyricsTrackLabel.setSingleLine(true);
+        lyricsTrackLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        playerModuleScreen.addView(lyricsTrackLabel, new LinearLayout.LayoutParams(-1, dp(24)));
+        lyricsTimingLabel = text("00:00 / 00:00", 9, Color.rgb(255, 150, 164), true);
+        playerModuleScreen.addView(lyricsTimingLabel, new LinearLayout.LayoutParams(-1, dp(20)));
+        lyricsScroll = new ScrollView(this);
+        lyricsScroll.setVerticalScrollBarEnabled(false);
+        lyricsDisplay = text("A letra sincronizada aparecerá aqui durante a reprodução.", 14,
+            Color.WHITE, true);
+        lyricsDisplay.setPadding(dp(12), dp(12), dp(12), dp(12));
+        lyricsDisplay.setBackground(background(Color.rgb(25, 20, 23), Color.rgb(76, 42, 53), 13));
+        lyricsDisplay.setLineSpacing(dp(5), 1.0f);
+        lyricsScroll.addView(lyricsDisplay);
+        LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(-1, dp(150));
+        lyricsParams.topMargin = dp(5);
+        lyricsParams.bottomMargin = dp(8);
+        playerModuleScreen.addView(lyricsScroll, lyricsParams);
+        Button full = button("ABRIR LETRA COMPLETA");
+        playerModuleScreen.addView(full, new LinearLayout.LayoutParams(-1, dp(40)));
+        full.setOnClickListener(v -> {
+            buildLyricsModule();
+            playerModuleScreen.setVisibility(View.VISIBLE);
+            animateScreenIn(playerModuleScreen);
+        });
+        if (currentLyricsUri != null && !trackLyrics.containsKey(currentLyricsUri)) {
+            scanExistingTracksForEmbeddedLyrics();
+        }
+        renderLyricsAtCurrentPosition();
     }
 
     private void buildFavoritesModule() {
