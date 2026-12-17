@@ -730,10 +730,17 @@ public class FloatingPlayerService extends Service {
         floatingRepeatParams.setMargins(0, dp(2), 0, dp(7));
         playerHome.addView(floatingRepeatButton, floatingRepeatParams);
         floatingRepeatButton.setOnClickListener(v -> {
+            int previousMode = repeatMode;
             repeatMode = repeatMode == 2 ? 0 : 2;
+            if (!persistMusicCollections()) {
+                repeatMode = previousMode;
+                floatingRepeatButton.setText(repeatMode == 2
+                    ? "↻  REPETIR FAIXA: ATIVO" : "↻  REPETIR FAIXA: DESATIVADO");
+                setMusicStatus("Não foi possível salvar a repetição. A configuração anterior foi mantida.");
+                return;
+            }
             floatingRepeatButton.setText(repeatMode == 2
                 ? "↻  REPETIR FAIXA: ATIVO" : "↻  REPETIR FAIXA: DESATIVADO");
-            persistMusicCollections();
             if (musicPlayer != null) {
                 setMusicStatus(repeatMode == 2
                     ? "Repetição contínua ativada. A faixa recomeçará ao terminar."
@@ -906,6 +913,7 @@ public class FloatingPlayerService extends Service {
         playbackModes.addView(repeatButton, new LinearLayout.LayoutParams(0, dp(38), 1));
         playerLibraryScreen.addView(playbackModes);
         shuffleButton.setOnClickListener(v -> {
+            MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
             shuffleEnabled = !shuffleEnabled;
             if (shuffleEnabled && currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
                 String currentUri = musicUris.get(currentMusicIndex);
@@ -918,14 +926,21 @@ public class FloatingPlayerService extends Service {
                     playbackQueue.addAll(remaining);
                 }
             }
+            if (!persistMusicCollections()) {
+                snapshot.restore();
+                setMusicStatus("Não foi possível salvar o modo aleatório. A fila anterior foi mantida.");
+            }
             shuffleButton.setText(shuffleEnabled ? "⇄  ALEATÓRIO: ON" : "⇄  ALEATÓRIO");
-            persistMusicCollections();
         });
         repeatButton.setOnClickListener(v -> {
+            int previousMode = repeatMode;
             repeatMode = (repeatMode + 1) % 3;
+            if (!persistMusicCollections()) {
+                repeatMode = previousMode;
+                setMusicStatus("Não foi possível salvar o modo de repetição.");
+            }
             repeatButton.setText(repeatMode == 0 ? "↻  REPETIR: OFF"
                 : repeatMode == 1 ? "↻  REPETIR: FILA" : "↻  REPETIR: FAIXA");
-            persistMusicCollections();
         });
 
         Button sortButton = button(musicSortLabel());
@@ -1312,9 +1327,17 @@ public class FloatingPlayerService extends Service {
                         metadata.put("album", "GLOBAL");
                         metadata.put("hasAudio", "yes");
                         musicMetadata.put(uri, metadata);
+                        ArrayList<String> previousQueue = new ArrayList<>(playbackQueue);
                         playbackQueue.clear();
                         playbackQueue.add(uri);
-                        persistMusicPlaylist();
+                        if (!persistMusicPlaylist()) {
+                            if (index == musicUris.size() - 1 && uri.equals(musicUris.get(index))) musicUris.remove(index);
+                            musicMetadata.remove(uri);
+                            playbackQueue.clear();
+                            playbackQueue.addAll(previousQueue);
+                            setMusicStatus("A faixa GLOBAL foi baixada, mas não foi possível registrá-la na biblioteca.");
+                            return;
+                        }
                         setMusicStatus("GLOBAL · " + item.optString("name", "Faixa"));
                         playMusic(index);
                     } catch (Exception error) {
@@ -1798,7 +1821,16 @@ public class FloatingPlayerService extends Service {
                     }
                 }
                 if (restored > 0) {
-                    persistMusicPlaylist();
+                    if (!persistMusicPlaylist()) {
+                        for (String uri : recovered.keySet()) {
+                            if (musicUris.contains(uri)) {
+                                musicUris.remove(uri);
+                                musicMetadata.remove(uri);
+                            }
+                        }
+                        setMusicStatus("Arquivos recuperados encontrados, mas o índice não pôde ser salvo. Eles serão verificados novamente.");
+                        return;
+                    }
                     setMusicStatus(restored + " música(s) recuperada(s) após uma interrupção.");
                     if (panelOpen) renderMusicPlaylist();
                     scanExistingTracksForEmbeddedLyrics();
@@ -1881,7 +1913,12 @@ public class FloatingPlayerService extends Service {
                     String existing = trackLyrics.get(uri);
                     if (existing == null || existing.trim().isEmpty()) trackLyrics.put(uri, found.get(uri));
                 }
-                persistMusicPlaylist();
+                if (!persistMusicPlaylist()) {
+                    snapshot.restore();
+                    lyricsScanRunning = false;
+                    setMusicStatus("Não foi possível salvar as letras encontradas. A biblioteca anterior foi preservada.");
+                    return;
+                }
                 if (currentMusicIndex >= 0 && currentMusicIndex < musicUris.size()) {
                     String current = musicUris.get(currentMusicIndex);
                     if (found.containsKey(current)) {
