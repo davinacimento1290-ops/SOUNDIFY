@@ -949,9 +949,12 @@ public class FloatingPlayerService extends Service {
             AlertDialog sortDialog = new AlertDialog.Builder(this)
                 .setTitle("Ordenar biblioteca")
                 .setItems(new String[]{"Adição recente", "Título", "Artista", "Álbum"}, (dialog, which) -> {
+                    String previousSort = musicSortMode;
                     musicSortMode = new String[]{"added", "title", "artist", "album"}[which];
-                    getSharedPreferences("soundify_music", MODE_PRIVATE).edit()
-                        .putString("music_sort_mode", musicSortMode).apply();
+                    if (!persistMusicPlaylist()) {
+                        musicSortMode = previousSort;
+                        setMusicStatus("Não foi possível salvar a ordenação da biblioteca.");
+                    }
                     sortButton.setText(musicSortLabel());
                     renderMusicPlaylist();
                 }).create();
@@ -1328,7 +1331,6 @@ public class FloatingPlayerService extends Service {
                         metadata.put("album", "GLOBAL");
                         metadata.put("hasAudio", "yes");
                         musicMetadata.put(uri, metadata);
-                        ArrayList<String> previousQueue = new ArrayList<>(playbackQueue);
                         playbackQueue.clear();
                         playbackQueue.add(uri);
                         if (!persistMusicPlaylist()) {
@@ -1756,10 +1758,14 @@ public class FloatingPlayerService extends Service {
             .putString("history", new JSONArray(playbackHistory).toString())
             .putString("playback_queue", new JSONArray(playbackQueue).toString()).commit();
         if (committedState && !serviceDestroyed) {
-            journalExecutor.execute(() -> {
-                try { MusicStateJournal.save(this, statePreferences); }
-                catch (Exception error) { android.util.Log.e("SOUNDIFY_VAULT", "Falha ao atualizar diário local", error); }
-            });
+            try {
+                journalExecutor.execute(() -> {
+                    try { MusicStateJournal.save(this, statePreferences); }
+                    catch (Exception error) { android.util.Log.e("SOUNDIFY_VAULT", "Falha ao atualizar diário local", error); }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException shutdownRace) {
+                android.util.Log.w("SOUNDIFY_VAULT", "Diário local não agendado porque o serviço está encerrando.", shutdownRace);
+            }
         }
         return committedState;
     }
@@ -4135,11 +4141,11 @@ public class FloatingPlayerService extends Service {
                         savedTarget.delete();
                         return;
                     }
+                    MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                     JSONObject metadata = metadataFor(trackUri);
                     String oldPath = metadata.optString("coverPath", "");
                     try {
                         metadata.put("coverPath", savedTarget.getAbsolutePath());
-                        MusicCollectionSnapshot snapshot = new MusicCollectionSnapshot();
                         musicMetadata.put(trackUri, metadata);
                         if (!persistMusicPlaylist()) {
                             snapshot.restore();
