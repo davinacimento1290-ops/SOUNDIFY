@@ -5280,8 +5280,14 @@ public class FloatingPlayerService extends Service {
 
     private void animateScreenIn(View view) {
         if (view == null) return;
-                view.setAlpha(1f);
-        view.setTranslationY(0f);
+        view.animate().cancel();
+        view.setAlpha(0.94f);
+        view.setTranslationY(dp(3));
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(110L)
+            .start();
     }
 
     private void buildNotesModule() {
